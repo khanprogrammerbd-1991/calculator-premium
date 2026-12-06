@@ -1,5 +1,5 @@
 import "./globals.css";
-import Link from "next/link";
+import Navbar from "@/components/Navbar";
 
 const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
@@ -58,26 +58,14 @@ export default function RootLayout({ children }) {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
 
-        <header className="bg-[#1a365d] text-white shadow-sm">
-          <nav
-            aria-label="Primary Navigation"
-            className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between"
-          >
-            <Link href="/" className="font-bold text-base sm:text-lg tracking-tight">
-              JBC Premium Calculator
-            </Link>
-            <span className="text-xs text-slate-300 hidden sm:inline">
-              জীবন বীমা কর্পোরেশন
-            </span>
-          </nav>
-        </header>
+        <Navbar />
 
         <main className="flex-1">{children}</main>
 
         <footer className="bg-white border-t border-slate-200 mt-10">
           <div className="max-w-5xl mx-auto px-4 py-4 text-xs text-slate-500 flex flex-col sm:flex-row justify-between gap-2">
+            <p>জেবিসি অফিসিয়াল রেট চার্ট ও ১৭/০৯/২০২৬ তারিখের বোনাস আদেশ অনুসারে প্রস্তুতকৃত</p>
             <p>Developed by A K KHAN</p>
-            <p>Jiban Bima Corporation, Chattogram Regional Office, Chattogram</p>
           </div>
         </footer>
       </body>
