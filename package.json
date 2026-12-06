@@ -9,7 +9,10 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "daisyui": "^5.8.3",
+    "mongodb": "^7.10.0",
     "next": "16.5.0",
+    "nodemon": "^3.1.14",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
