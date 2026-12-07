@@ -1,3 +1,5 @@
+import PremiumCalculator from "@/components/PremiumCalculator";
+
 export default function HomePage() {
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-5 py-6 space-y-8">
@@ -6,14 +8,14 @@ export default function HomePage() {
         <h1 className="text-2xl sm:text-3xl font-bold text-[#1a365d]">
           জীবন বীমা কর্পোরেশন (JBC) প্রিমিয়াম ক্যালকুলেটর
         </h1>
-      
+        <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto">
+          মেয়াদী বীমা, তিন কিস্তি (Table-05), বহু কিস্তি (Table-06), ম্যারেজ এন্ডাওমেন্ট, শিশু নিরাপত্তা, শিক্ষা বীমা ও পেনশন পলিসির প্রিমিয়াম এবং ২০২৬ অন্তর্বর্তীকালীন বোনাস হিসাব করুন।
+        </p>
       </section>
 
-      {/* Calculator Component Slot (We will mount <PremiumCalculator /> here in the next step) */}
+      {/* Interactive Calculator Component */}
       <section aria-label="Insurance Premium Calculator Tool">
-        <div className="bg-white rounded-xl shadow p-6 text-center text-slate-500">
-          Calculator component will load here next.
-        </div>
+        <PremiumCalculator />
       </section>
 
       {/* SEO Policy Reference Articles */}

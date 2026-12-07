@@ -286,7 +286,7 @@ export const tableOptions = [
   { value: "table_09", label: "Table-09 (শিশু নিরাপত্তা বীমা)" },
   { value: "table_13", label: "Table-13 (জেবিসি পেনশন বীমা)" },
   { value: "table_15", label: "Table-15 (শিক্ষা বীমা পলিসি - বোনাসযুক্ত)" },
-  { value: "table_60", label: "Table-60 (বঙ্গবন্ধু সার্বজনীন পেনশন বীমা - লাভসহ)" },
+  { value: "table_60", label: "Table-60 (মেয়াদী পেনশন বীমা - লাভসহ)" },
 ];
 
 export const tableConfig = {
