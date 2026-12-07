@@ -25,16 +25,50 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const { userId, role, approved } = await request.json();
+  const { userId, role, approved, newPassword } = await request.json();
   if (!userId) {
     return NextResponse.json({ error: "User ID is required." }, { status: 400 });
   }
 
   if (userId === session.user.id) {
     return NextResponse.json(
-      { error: "আপনি নিজের অ্যাডমিন একাউন্টের অবস্থা পরিবর্তন করতে পারবেন না।" },
+      { error: "আপনি নিজের অ্যাডমিন একাউন্ট এখান থেকে পরিবর্তন করতে পারবেন না।" },
       { status: 400 }
     );
+  }
+
+  const db = await getDb();
+  const linkedUserIds = ObjectId.isValid(userId)
+    ? [userId, new ObjectId(userId)]
+    : [userId];
+
+  // Handle Admin Password Reset for a member who forgot their password
+  if (newPassword !== undefined) {
+    if (typeof newPassword !== "string" || newPassword.trim().length < 6) {
+      return NextResponse.json(
+        { error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" },
+        { status: 400 }
+      );
+    }
+
+    const ctx = await auth.$context;
+    const hashedPassword = await ctx.password.hash(newPassword.trim());
+
+    const accountUpdate = await db.collection("account").updateOne(
+      { userId: { $in: linkedUserIds }, providerId: "credential" },
+      { $set: { password: hashedPassword, updatedAt: new Date() } }
+    );
+
+    if (accountUpdate.matchedCount === 0) {
+      return NextResponse.json(
+        { error: "এই ব্যবহারকারীর পাসওয়ার্ড একাউন্ট খুঁজে পাওয়া যায়নি।" },
+        { status: 404 }
+      );
+    }
+
+    await db.collection("session").deleteMany({ userId: { $in: linkedUserIds } });
+
+    return NextResponse.json({ message: "পাসওয়ার্ড সফলভাবে রিসেট করা হয়েছে।" });
   }
 
   const updates = { updatedAt: new Date() };
@@ -60,7 +94,6 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "No valid fields to update." }, { status: 400 });
   }
 
-  const db = await getDb();
   const result = await db
     .collection("user")
     .updateOne(buildUserIdFilter(userId), { $set: updates });
@@ -70,9 +103,6 @@ export async function PATCH(request) {
   }
 
   if (updates.approved === false) {
-    const linkedUserIds = ObjectId.isValid(userId)
-      ? [userId, new ObjectId(userId)]
-      : [userId];
     await db.collection("session").deleteMany({ userId: { $in: linkedUserIds } });
   }
 

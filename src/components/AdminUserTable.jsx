@@ -44,7 +44,7 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
     setBusyId(null);
 
     if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "অনুমোদন পরিবর্তন ব্যর্থ হয়েছে।" });
+      setFeedback({ type: "error", text: data.error || "অনুমোদন পরিবর্তন ব্যর্থ হয়েছে।" });
       return;
     }
 
@@ -54,8 +54,8 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
     setFeedback({
       type: "success",
       text: nextApproved
-        ? `${user.name}-এর একাউন্ট অনুমোদন (Approved) করা হয়েছে।`
-        : `${user.name}-এর অনুমোদন স্থগিত (Pending) করা হয়েছে।`,
+        ? `${user.name}-এর একাউন্ট অনুমোদন (Approved) করা হয়েছে।`
+        : `${user.name}-এর অনুমোদন স্থগিত (Pending) করা হয়েছে।`,
     });
   }
 
@@ -73,7 +73,7 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
     setBusyId(null);
 
     if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "রোল পরিবর্তন ব্যর্থ হয়েছে।" });
+      setFeedback({ type: "error", text: data.error || "রোল পরিবর্তন ব্যর্থ হয়েছে।" });
       return;
     }
 
@@ -86,13 +86,46 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
     );
     setFeedback({
       type: "success",
-      text: `${user.name} এখন ${nextRole === "admin" ? "Admin" : "Member"} হিসেবে সেট করা হয়েছে।`,
+      text: `${user.name} এখন ${nextRole === "admin" ? "Admin" : "Member"} হিসেবে সেট করা হয়েছে।`,
+    });
+  }
+
+  async function handleResetPassword(user) {
+    const tempPassword = window.prompt(
+      `"${user.name}" (${user.email})-এর জন্য নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৬ অক্ষর):`
+    );
+    if (!tempPassword) return;
+
+    if (tempPassword.trim().length < 6) {
+      setFeedback({ type: "error", text: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
+      return;
+    }
+
+    setBusyId(user.id);
+    setFeedback({ type: "", text: "" });
+
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: user.id, newPassword: tempPassword.trim() }),
+    });
+    const data = await res.json();
+    setBusyId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: data.error || "পাসওয়ার্ড রিসেট ব্যর্থ হয়েছে।" });
+      return;
+    }
+
+    setFeedback({
+      type: "success",
+      text: `${user.name}-এর পাসওয়ার্ড পরিবর্তন করা হয়েছে। নতুন পাসওয়ার্ডটি সদস্যকে জানিয়ে দিন।`,
     });
   }
 
   async function handleDeleteUser(user) {
     const confirmed = window.confirm(
-      `আপনি কি নিশ্চিত যে "${user.name}" (${user.email}) একাউন্টটি স্থায়ীভাবে মুছে ফেলতে চান?`
+      `আপনি কি নিশ্চিত যে "${user.name}" (${user.email}) একাউন্টটি স্থায়ীভাবে মুছে ফেলতে চান?`
     );
     if (!confirmed) return;
 
@@ -108,14 +141,14 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
     setBusyId(null);
 
     if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "একাউন্ট মুছে ফেলতে সমস্যা হয়েছে।" });
+      setFeedback({ type: "error", text: data.error || "একাউন্ট মুছে ফেলতে সমস্যা হয়েছে।" });
       return;
     }
 
     setUsers((prev) => prev.filter((u) => u.id !== user.id));
     setFeedback({
       type: "success",
-      text: `${user.name}-এর একাউন্ট মুছে ফেলা হয়েছে।`,
+      text: `${user.name}-এর একাউন্ট মুছে ফেলা হয়েছে।`,
     });
   }
 
@@ -200,7 +233,7 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
               {filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="text-center py-8 text-slate-500">
-                    কোনো ব্যবহারকারী পাওয়া যায়নি।
+                    কোনো ব্যবহারকারী পাওয়া যায়নি।
                   </td>
                 </tr>
               ) : (
@@ -264,6 +297,15 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
                               className="btn btn-xs btn-outline btn-primary"
                             >
                               {user.role === "admin" ? "Make Member" : "Make Admin"}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResetPassword(user)}
+                              className="btn btn-xs btn-outline"
+                            >
+                              Reset Pass
                             </button>
 
                             <button

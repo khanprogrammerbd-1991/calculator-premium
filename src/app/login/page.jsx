@@ -25,7 +25,7 @@ export default function LoginPage() {
     setLoading(false);
 
     if (signInError) {
-      setError(signInError.message || "ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।");
+      setError(signInError.message || "ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।");
       return;
     }
 
@@ -83,7 +83,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="text-center text-sm text-slate-600 pt-2 space-y-1">
+          <div className="text-center text-sm text-slate-600 pt-2 space-y-1.5">
             <p>
               নতুন ইউজার?{" "}
               <Link href="/register" className="link link-primary font-semibold">
@@ -95,6 +95,9 @@ export default function LoginPage() {
               <Link href="/calculator" className="link text-amber-700 font-medium">
                 Guest হিসেবে ৫টি ফ্রি হিসাব দেখুন
               </Link>
+            </p>
+            <p className="text-xs text-slate-500 pt-1 border-t border-slate-100">
+              পাসওয়ার্ড ভুলে গেলে অ্যাডমিনের সাথে যোগাযোগ করে নতুন পাসওয়ার্ড সেট করে নিন।
             </p>
           </div>
         </div>
