@@ -10,7 +10,7 @@ export default function Navbar() {
 
   async function handleLogout() {
     await signOut();
-    router.push("/login");
+    router.push("/");
     router.refresh();
   }
 
@@ -29,15 +29,17 @@ export default function Navbar() {
 
         {/* Right: Desktop Navigation */}
         <div className="navbar-end hidden md:flex items-center gap-2">
-          <Link href="/" className="btn btn-ghost btn-sm text-white">
+          <Link href="/calculator" className="btn btn-ghost btn-sm text-white">
             ক্যালকুলেটর
           </Link>
 
           {!isPending && session ? (
             <>
-              <Link href="/history" className="btn btn-ghost btn-sm text-white">
-                সংরক্ষিত হিসাব
-              </Link>
+              {session.user?.role === "admin" && (
+                <Link href="/admin" className="btn btn-warning btn-sm">
+                  Admin Panel
+                </Link>
+              )}
               <span className="badge badge-outline text-xs text-slate-200 px-3 py-2">
                 {session.user.name}
               </span>
@@ -79,13 +81,20 @@ export default function Navbar() {
               className="menu menu-sm dropdown-content bg-[#1a365d] border border-white/15 rounded-box z-50 mt-3 w-52 p-2 shadow space-y-1"
             >
               <li>
-                <Link href="/">ক্যালকুলেটর</Link>
+                <Link href="/calculator">ক্যালকুলেটর</Link>
               </li>
               {!isPending && session ? (
                 <>
-                  <li>
-                    <Link href="/history">সংরক্ষিত হিসাব ({session.user.name})</Link>
+                  <li className="px-3 py-1 text-xs text-slate-300">
+                    {session.user.name}
                   </li>
+                  {session.user?.role === "admin" && (
+                    <li>
+                      <Link href="/admin" className="text-amber-300 font-semibold">
+                        Admin Panel
+                      </Link>
+                    </li>
+                  )}
                   <li>
                     <button type="button" onClick={handleLogout} className="text-red-300">
                       লগআউট

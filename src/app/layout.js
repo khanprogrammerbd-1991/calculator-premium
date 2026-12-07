@@ -1,10 +1,21 @@
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+function getSiteUrl() {
+  const raw = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/^["']|["']$/g, "");
+  if (!raw) return new URL("http://localhost:3000");
+  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    return new URL(withProtocol);
+  } catch {
+    return new URL("http://localhost:3000");
+  }
+}
+
+const siteUrl = getSiteUrl();
 
 export const metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: siteUrl,
   title: {
     default: "JBC Insurance Premium Calculator | জীবন বীমা কর্পোরেশন প্রিমিয়াম ক্যালকুলেটর",
     template: "%s | JBC Premium Calculator",
@@ -27,7 +38,7 @@ export const metadata = {
     title: "JBC Insurance Premium Calculator | জীবন বীমা কর্পোরেশন",
     description:
       "Instant premium, installment schedule, and 2026 bonus calculator for Jiban Bima Corporation policies.",
-    url: siteUrl,
+    url: siteUrl.toString(),
     siteName: "JBC Premium Calculator",
     locale: "bn_BD",
     type: "website",
@@ -64,8 +75,8 @@ export default function RootLayout({ children }) {
 
         <footer className="bg-white border-t border-slate-200 mt-10">
           <div className="max-w-5xl mx-auto px-4 py-4 text-xs text-slate-500 flex flex-col sm:flex-row justify-between gap-2">
-            <p>জেবিসি অফিসিয়াল রেট চার্ট ও ১৭/০৯/২০২৬ তারিখের বোনাস আদেশ অনুসারে প্রস্তুতকৃত</p>
-            <p>Developed by A K KHAN</p>
+            <p>জেবিসি অফিসিয়াল রেট চার্ট ও ১৭/০৯/২০২৬ তারিখের বোনাস আদেশ অনুসারে প্রস্তুত।</p>
+            <p>Jiban Bima Corporation Policy Estimator</p>
           </div>
         </footer>
       </body>

@@ -20,6 +20,7 @@ if (process.env.NODE_ENV === "development") {
   clientPromise = client.connect();
 }
 
+export { client };
 export const db = client.db("jbc_calculator");
 
 export async function getDb() {

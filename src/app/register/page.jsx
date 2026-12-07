@@ -30,7 +30,11 @@ function RegisterForm() {
     setLoading(false);
 
     if (signUpError) {
-      setError(signUpError.message || "রেজিস্ট্রেশন করতে সমস্যা হয়েছে।");
+      console.error("Better Auth SignUp Error:", signUpError);
+      setError(
+        signUpError.message ||
+          `রেজিস্ট্রেশন ব্যর্থ হয়েছে (${signUpError.status || "Server Error"}: ${signUpError.statusText || "Terminal ও MongoDB চেক করুন"})`
+      );
       return;
     }
 

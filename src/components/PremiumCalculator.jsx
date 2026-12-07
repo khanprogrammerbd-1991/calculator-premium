@@ -540,7 +540,7 @@ export default function PremiumCalculator() {
 
                 <div>
                   <div className="text-xs text-slate-300">{result.modePremiumLabel}</div>
-                  <div className="text-2xl sm:text-3xl font-bold text-[#48bb78] mt-1 break-words">
+                  <div className="text-2xl sm:text-3xl font-bold text-[#48bb78] mt-1 wrap-break-word">
                     {result.premiumFormatted}
                   </div>
                 </div>

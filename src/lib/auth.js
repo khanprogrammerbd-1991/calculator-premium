@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 
 export const auth = betterAuth({
   database: mongodbAdapter(db),
+  secret: process.env.BETTER_AUTH_SECRET,
+  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
   emailAndPassword: {
     enabled: true,
   },
@@ -11,9 +13,15 @@ export const auth = betterAuth({
     additionalFields: {
       role: {
         type: "string",
-        defaultValue: "agent",
+        defaultValue: "member",
         input: false,
       },
+    },
+  },
+  logger: {
+    level: "error",
+    log(level, message, ...args) {
+      console.error(`[BetterAuth ${level}]`, message, ...args);
     },
   },
 });
