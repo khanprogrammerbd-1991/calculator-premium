@@ -16,7 +16,7 @@ export default async function AdminDashboardPage() {
   const db = await getDb();
   const rawUsers = await db
     .collection("user")
-    .find({}, { projection: { name: 1, email: 1, role: 1, createdAt: 1 } })
+    .find({}, { projection: { name: 1, email: 1, role: 1, approved: 1, createdAt: 1 } })
     .sort({ createdAt: -1 })
     .toArray();
 
@@ -25,6 +25,7 @@ export default async function AdminDashboardPage() {
     name: u.name || "Unnamed User",
     email: u.email || "",
     role: u.role || "member",
+    approved: u.role === "admin" ? true : Boolean(u.approved),
     createdAt: u.createdAt ? new Date(u.createdAt).toISOString() : null,
   }));
 

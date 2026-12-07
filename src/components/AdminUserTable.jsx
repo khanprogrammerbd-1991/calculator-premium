@@ -5,26 +5,59 @@ import { useState, useMemo } from "react";
 export default function AdminUserTable({ initialUsers, currentAdminId }) {
   const [users, setUsers] = useState(initialUsers);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [busyId, setBusyId] = useState(null);
   const [feedback, setFeedback] = useState({ type: "", text: "" });
 
   const stats = useMemo(() => {
     const total = users.length;
-    const admins = users.filter((u) => u.role === "admin").length;
-    const members = total - admins;
-    return { total, admins, members };
+    const pending = users.filter((u) => !u.approved).length;
+    const approved = total - pending;
+    return { total, approved, pending };
   }, [users]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
+    return users.filter((u) => {
+      if (statusFilter === "pending" && u.approved) return false;
+      if (statusFilter === "approved" && !u.approved) return false;
+      if (!q) return true;
+      return (
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
         u.role.toLowerCase().includes(q)
+      );
+    });
+  }, [users, search, statusFilter]);
+
+  async function handleApprovalToggle(user) {
+    const nextApproved = !user.approved;
+    setBusyId(user.id);
+    setFeedback({ type: "", text: "" });
+
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: user.id, approved: nextApproved }),
+    });
+    const data = await res.json();
+    setBusyId(null);
+
+    if (!res.ok) {
+      setFeedback({ type: "error", text: data.error || "অনুমোদন পরিবর্তন ব্যর্থ হয়েছে।" });
+      return;
+    }
+
+    setUsers((prev) =>
+      prev.map((u) => (u.id === user.id ? { ...u, approved: nextApproved } : u))
     );
-  }, [users, search]);
+    setFeedback({
+      type: "success",
+      text: nextApproved
+        ? `${user.name}-এর একাউন্ট অনুমোদন (Approved) করা হয়েছে।`
+        : `${user.name}-এর অনুমোদন স্থগিত (Pending) করা হয়েছে।`,
+    });
+  }
 
   async function handleRoleToggle(user) {
     const nextRole = user.role === "admin" ? "member" : "admin";
@@ -45,7 +78,11 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
     }
 
     setUsers((prev) =>
-      prev.map((u) => (u.id === user.id ? { ...u, role: nextRole } : u))
+      prev.map((u) =>
+        u.id === user.id
+          ? { ...u, role: nextRole, approved: nextRole === "admin" ? true : u.approved }
+          : u
+      )
     );
     setFeedback({
       type: "success",
@@ -92,26 +129,47 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-xs font-medium text-slate-500">সাধারণ সদস্য (Members)</div>
-          <div className="text-3xl font-bold text-emerald-700 mt-1">{stats.members}</div>
+          <div className="text-xs font-medium text-slate-500">অনুমোদিত সদস্য (Approved)</div>
+          <div className="text-3xl font-bold text-emerald-700 mt-1">{stats.approved}</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-xs font-medium text-slate-500">অ্যাডমিন (Admins)</div>
-          <div className="text-3xl font-bold text-amber-600 mt-1">{stats.admins}</div>
+        <div className="bg-white rounded-xl border border-amber-200 p-5 shadow-sm">
+          <div className="text-xs font-medium text-amber-700">অপেক্ষমাণ অনুমোদন (Pending)</div>
+          <div className="text-3xl font-bold text-amber-600 mt-1">{stats.pending}</div>
         </div>
       </section>
 
-      {/* Search & Users Table Card */}
+      {/* Filter, Search & Users Table Card */}
       <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h2 className="font-bold text-base text-[#1a365d]">
-            নিবন্ধিত ব্যবহারকারী তালিকা (Registered Users)
-          </h2>
+        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className={`btn btn-xs ${statusFilter === "all" ? "btn-primary" : "btn-ghost"}`}
+            >
+              সবগুলো ({stats.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("pending")}
+              className={`btn btn-xs ${statusFilter === "pending" ? "btn-warning" : "btn-ghost"}`}
+            >
+              অপেক্ষমাণ ({stats.pending})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("approved")}
+              className={`btn btn-xs ${statusFilter === "approved" ? "btn-success text-white" : "btn-ghost"}`}
+            >
+              অনুমোদিত ({stats.approved})
+            </button>
+          </div>
+
           <input
             type="search"
             placeholder="নাম, ইমেইল বা রোল খুঁজুন..."
-            className="input input-bordered input-sm w-full sm:w-72 text-sm"
+            className="input input-bordered input-sm w-full md:w-64 text-sm"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -133,8 +191,8 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
               <tr>
                 <th>নাম (Name)</th>
                 <th>ইমেইল (Email)</th>
+                <th>অবস্থা (Status)</th>
                 <th>রোল (Role)</th>
-                <th>যোগদানের তারিখ</th>
                 <th className="text-right">অ্যাকশন (Actions)</th>
               </tr>
             </thead>
@@ -162,34 +220,52 @@ export default function AdminUserTable({ initialUsers, currentAdminId }) {
                       <td>
                         <span
                           className={`badge badge-sm font-semibold ${
-                            user.role === "admin" ? "badge-warning" : "badge-ghost"
+                            user.approved
+                              ? "badge-success text-white"
+                              : "badge-warning"
+                          }`}
+                        >
+                          {user.approved ? "Approved" : "Pending"}
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          className={`badge badge-sm font-semibold ${
+                            user.role === "admin" ? "badge-neutral" : "badge-ghost"
                           }`}
                         >
                           {user.role}
                         </span>
                       </td>
-                      <td className="text-xs text-slate-500">
-                        {user.createdAt ? user.createdAt.slice(0, 10) : "—"}
-                      </td>
                       <td className="text-right">
                         {isSelf ? (
                           <span className="text-xs text-slate-400">বর্তমান অ্যাডমিন</span>
                         ) : (
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleRoleToggle(user)}
+                              onClick={() => handleApprovalToggle(user)}
                               className={`btn btn-xs ${
-                                user.role === "admin" ? "btn-outline" : "btn-primary"
+                                user.approved ? "btn-outline" : "btn-success text-white"
                               }`}
                             >
                               {isBusy
                                 ? "..."
-                                : user.role === "admin"
-                                ? "Make Member"
-                                : "Make Admin"}
+                                : user.approved
+                                ? "Unapprove"
+                                : "Approve"}
                             </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleRoleToggle(user)}
+                              className="btn btn-xs btn-outline btn-primary"
+                            >
+                              {user.role === "admin" ? "Make Member" : "Make Admin"}
+                            </button>
+
                             <button
                               type="button"
                               disabled={isBusy}

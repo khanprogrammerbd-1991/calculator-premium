@@ -46,7 +46,7 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
-                ইমেইল (Email)
+                Email
               </label>
               <input
                 id="email"
@@ -61,7 +61,7 @@ export default function LoginPage() {
 
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
-                পাসওয়ার্ড (Password)
+                Password
               </label>
               <input
                 id="password"

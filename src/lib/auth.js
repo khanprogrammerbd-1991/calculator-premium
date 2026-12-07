@@ -1,5 +1,7 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { ObjectId } from "mongodb";
 import { db } from "@/lib/db";
 
 export const auth = betterAuth({
@@ -8,6 +10,7 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
   emailAndPassword: {
     enabled: true,
+    autoSignIn: false,
   },
   user: {
     additionalFields: {
@@ -16,12 +19,33 @@ export const auth = betterAuth({
         defaultValue: "member",
         input: false,
       },
+      approved: {
+        type: "boolean",
+        defaultValue: false,
+        input: false,
+      },
     },
   },
-  logger: {
-    level: "error",
-    log(level, message, ...args) {
-      console.error(`[BetterAuth ${level}]`, message, ...args);
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session) => {
+          const userFilter = ObjectId.isValid(session.userId)
+            ? { _id: new ObjectId(session.userId) }
+            : { _id: session.userId };
+
+          const user = await db.collection("user").findOne(userFilter);
+
+          if (user && user.role !== "admin" && user.approved !== true) {
+            throw new APIError("FORBIDDEN", {
+              message:
+                "আপনার একাউন্টটি এখনো অ্যাডমিন অনুমোদনের অপেক্ষায় আছে। অনুমোদনের পর লগইন করতে পারবেন।",
+            });
+          }
+
+          return { data: session };
+        },
+      },
     },
   },
 });
