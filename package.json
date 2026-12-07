@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "better-auth": "^1.7.29",
     "daisyui": "^5.8.3",
     "mongodb": "^7.10.0",
     "next": "16.5.0",

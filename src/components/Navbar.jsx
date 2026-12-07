@@ -1,12 +1,19 @@
-import Link from "next/link";
+"use client";
 
-const navLinks = [
-  { href: "/", label: "ক্যালকুলেটর" },
-  { href: "/history", label: "সংরক্ষিত হিসাব" },
-  { href: "/login", label: "লগইন" },
-];
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useSession, signOut } from "@/lib/auth-client";
 
 export default function Navbar() {
+  const router = useRouter();
+  const { data: session, isPending } = useSession();
+
+  async function handleLogout() {
+    await signOut();
+    router.push("/login");
+    router.refresh();
+  }
+
   return (
     <header className="bg-[#1a365d] text-white shadow-sm">
       <nav
@@ -20,20 +27,43 @@ export default function Navbar() {
           </Link>
         </div>
 
-        {/* Right: Desktop Links */}
-        <div className="navbar-end hidden md:flex">
-          <ul className="menu menu-horizontal px-1 gap-1">
-            {navLinks.map((item) => (
-              <li key={item.href}>
-                <Link href={item.href} className="text-sm font-medium hover:bg-white/10">
-                  {item.label}
+        {/* Right: Desktop Navigation */}
+        <div className="navbar-end hidden md:flex items-center gap-2">
+          <Link href="/" className="btn btn-ghost btn-sm text-white">
+            ক্যালকুলেটর
+          </Link>
+
+          {!isPending && session ? (
+            <>
+              <Link href="/history" className="btn btn-ghost btn-sm text-white">
+                সংরক্ষিত হিসাব
+              </Link>
+              <span className="badge badge-outline text-xs text-slate-200 px-3 py-2">
+                {session.user.name}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="btn btn-error btn-sm text-white"
+              >
+                লগআউট
+              </button>
+            </>
+          ) : (
+            !isPending && (
+              <>
+                <Link href="/login" className="btn btn-ghost btn-sm text-white">
+                  লগইন
                 </Link>
-              </li>
-            ))}
-          </ul>
+                <Link href="/register" className="btn btn-primary btn-sm">
+                  রেজিস্টার
+                </Link>
+              </>
+            )
+          )}
         </div>
 
-        {/* Right: Mobile Dropdown Menu */}
+        {/* Right: Mobile Dropdown */}
         <div className="navbar-end md:hidden">
           <div className="dropdown dropdown-end">
             <button
@@ -46,13 +76,34 @@ export default function Navbar() {
             </button>
             <ul
               tabIndex={0}
-              className="menu menu-sm dropdown-content bg-[#1a365d] border border-white/15 rounded-box z-50 mt-3 w-48 p-2 shadow"
+              className="menu menu-sm dropdown-content bg-[#1a365d] border border-white/15 rounded-box z-50 mt-3 w-52 p-2 shadow space-y-1"
             >
-              {navLinks.map((item) => (
-                <li key={item.href}>
-                  <Link href={item.href}>{item.label}</Link>
-                </li>
-              ))}
+              <li>
+                <Link href="/">ক্যালকুলেটর</Link>
+              </li>
+              {!isPending && session ? (
+                <>
+                  <li>
+                    <Link href="/history">সংরক্ষিত হিসাব ({session.user.name})</Link>
+                  </li>
+                  <li>
+                    <button type="button" onClick={handleLogout} className="text-red-300">
+                      লগআউট
+                    </button>
+                  </li>
+                </>
+              ) : (
+                !isPending && (
+                  <>
+                    <li>
+                      <Link href="/login">লগইন</Link>
+                    </li>
+                    <li>
+                      <Link href="/register">রেজিস্টার</Link>
+                    </li>
+                  </>
+                )
+              )}
             </ul>
           </div>
         </div>
