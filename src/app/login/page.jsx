@@ -1,0 +1,104 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { signIn } from "@/lib/auth-client";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    const { error: signInError } = await signIn.email({
+      email: email.toLowerCase().trim(),
+      password,
+    });
+
+    setLoading(false);
+
+    if (signInError) {
+      setError(signInError.message || "ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।");
+      return;
+    }
+
+    router.push("/calculator");
+    router.refresh();
+  }
+
+  return (
+    <div className="max-w-md mx-auto px-4 py-10">
+      <div className="card bg-white shadow-xl border border-slate-200">
+        <div className="card-body space-y-3">
+          <h1 className="card-title text-2xl justify-center text-[#1a365d]">
+            একাউন্টে লগইন করুন (Login)
+          </h1>
+
+          {error && <div className="alert alert-error text-xs">{error}</div>}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
+                ইমেইল (Email)
+              </label>
+              <input
+                id="email"
+                type="email"
+                required
+                className="input input-bordered w-full text-base"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
+                পাসওয়ার্ড (Password)
+              </label>
+              <input
+                id="password"
+                type="password"
+                required
+                className="input input-bordered w-full text-base"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn btn-primary w-full"
+            >
+              {loading ? "লগইন হচ্ছে..." : "লগইন করুন (Login)"}
+            </button>
+          </form>
+
+          <div className="text-center text-sm text-slate-600 pt-2 space-y-1">
+            <p>
+              নতুন ইউজার?{" "}
+              <Link href="/register" className="link link-primary font-semibold">
+                Sign Up করুন
+              </Link>
+            </p>
+            <p>
+              অথবা{" "}
+              <Link href="/calculator" className="link text-amber-700 font-medium">
+                Guest হিসেবে ৫টি ফ্রি হিসাব দেখুন
+              </Link>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
