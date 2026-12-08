@@ -19,6 +19,103 @@ async function verifyAdmin() {
   return session;
 }
 
+export async function POST(request) {
+  const session = await verifyAdmin();
+  if (!session) {
+    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+  }
+
+  try {
+    const {
+      name,
+      email,
+      password,
+      role = "member",
+      approved = true,
+    } = await request.json();
+
+    const cleanName = typeof name === "string" ? name.trim() : "";
+    const cleanEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
+    const cleanPassword = typeof password === "string" ? password.trim() : "";
+
+    if (!cleanName || !cleanEmail || !cleanPassword) {
+      return NextResponse.json(
+        { error: "নাম, ইমেইল এবং পাসওয়ার্ড অবশ্যই দিতে হবে।" },
+        { status: 400 }
+      );
+    }
+
+    if (cleanPassword.length < 6) {
+      return NextResponse.json(
+        { error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" },
+        { status: 400 }
+      );
+    }
+
+    if (!["member", "admin"].includes(role)) {
+      return NextResponse.json({ error: "Invalid role." }, { status: 400 });
+    }
+
+    const db = await getDb();
+    const existing = await db.collection("user").findOne({ email: cleanEmail });
+    if (existing) {
+      return NextResponse.json(
+        { error: "এই ইমেইল দিয়ে আগেই একটি একাউন্ট তৈরি করা আছে।" },
+        { status: 409 }
+      );
+    }
+
+    const created = await auth.api.signUpEmail({
+      body: {
+        name: cleanName,
+        email: cleanEmail,
+        password: cleanPassword,
+      },
+    });
+
+    if (!created?.user) {
+      return NextResponse.json(
+        { error: "নতুন ব্যবহারকারী তৈরি করা সম্ভব হয়নি।" },
+        { status: 500 }
+      );
+    }
+
+    const finalApproved = role === "admin" ? true : Boolean(approved);
+
+    await db.collection("user").updateOne(
+      { email: cleanEmail },
+      {
+        $set: {
+          role,
+          approved: finalApproved,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    return NextResponse.json(
+      {
+        message: "নতুন ব্যবহারকারী সফলভাবে তৈরি করা হয়েছে।",
+        user: {
+          id: created.user.id,
+          name: cleanName,
+          email: cleanEmail,
+          role,
+          approved: finalApproved,
+          createdAt: new Date().toISOString(),
+        },
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Admin Create User Error:", error);
+    return NextResponse.json(
+      { error: error?.body?.message || error?.message || "ব্যবহারকারী তৈরিতে সমস্যা হয়েছে।" },
+      { status: error?.statusCode || 500 }
+    );
+  }
+}
+
 export async function PATCH(request) {
   const session = await verifyAdmin();
   if (!session) {
@@ -42,11 +139,11 @@ export async function PATCH(request) {
     ? [userId, new ObjectId(userId)]
     : [userId];
 
-  // Handle Admin Password Reset for a member who forgot their password
+  // Admin password reset for a member who forgot their password
   if (newPassword !== undefined) {
     if (typeof newPassword !== "string" || newPassword.trim().length < 6) {
       return NextResponse.json(
-        { error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" },
+        { error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" },
         { status: 400 }
       );
     }
@@ -61,14 +158,14 @@ export async function PATCH(request) {
 
     if (accountUpdate.matchedCount === 0) {
       return NextResponse.json(
-        { error: "এই ব্যবহারকারীর পাসওয়ার্ড একাউন্ট খুঁজে পাওয়া যায়নি।" },
+        { error: "এই ব্যবহারকারীর পাসওয়ার্ড একাউন্ট খুঁজে পাওয়া যায়নি।" },
         { status: 404 }
       );
     }
 
     await db.collection("session").deleteMany({ userId: { $in: linkedUserIds } });
 
-    return NextResponse.json({ message: "পাসওয়ার্ড সফলভাবে রিসেট করা হয়েছে।" });
+    return NextResponse.json({ message: "পাসওয়ার্ড সফলভাবে রিসেট করা হয়েছে।" });
   }
 
   const updates = { updatedAt: new Date() };

@@ -1,15 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { signIn } from "@/lib/auth-client";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() =>
+    searchParams.get("error")
+      ? "আপনার Google একাউন্টটি তৈরি হয়েছে অথবা অ্যাডমিন অনুমোদনের অপেক্ষায় আছে। অনুমোদনের পর আবার লগইন করুন।"
+      : ""
+  );
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e) {
@@ -33,6 +38,16 @@ export default function LoginPage() {
     router.refresh();
   }
 
+  async function handleGoogleLogin() {
+    setError("");
+    setLoading(true);
+    await signIn.social({
+      provider: "google",
+      callbackURL: "/calculator",
+      errorCallbackURL: "/login",
+    });
+  }
+
   return (
     <div className="max-w-md mx-auto px-4 py-10">
       <div className="card bg-white shadow-xl border border-slate-200">
@@ -45,7 +60,10 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="email"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Email
               </label>
               <input
@@ -60,7 +78,10 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="password"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Password
               </label>
               <input
@@ -83,25 +104,57 @@ export default function LoginPage() {
             </button>
           </form>
 
+          <div className="divider text-xs text-slate-400 my-2">অথবা (OR)</div>
+
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleGoogleLogin}
+            className="btn btn-outline w-full gap-2"
+          >
+            Google দিয়ে লগইন করুন (Continue with Google)
+          </button>
+
           <div className="text-center text-sm text-slate-600 pt-2 space-y-1.5">
             <p>
               নতুন ইউজার?{" "}
-              <Link href="/register" className="link link-primary font-semibold">
+              <Link
+                href="/register"
+                className="link link-primary font-semibold"
+              >
                 Sign Up করুন
               </Link>
             </p>
             <p>
               অথবা{" "}
-              <Link href="/calculator" className="link text-amber-700 font-medium">
+              <Link
+                href="/calculator"
+                className="link text-amber-700 font-medium"
+              >
                 Guest হিসেবে ৫টি ফ্রি হিসাব দেখুন
               </Link>
             </p>
             <p className="text-xs text-slate-500 pt-1 border-t border-slate-100">
-              পাসওয়ার্ড ভুলে গেলে অ্যাডমিনের সাথে যোগাযোগ করে নতুন পাসওয়ার্ড সেট করে নিন।
+              পাসওয়ার্ড ভুলে গেলে অ্যাডমিনের সাথে যোগাযোগ করে নতুন পাসওয়ার্ড
+              সেট করে নিন।
             </p>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-md mx-auto px-4 py-10 text-center text-sm text-slate-500">
+          লোড হচ্ছে...
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

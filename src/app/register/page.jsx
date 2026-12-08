@@ -1,14 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { signUp } from "@/lib/auth-client";
+import { signUp, signIn } from "@/lib/auth-client";
 
-export default function RegisterPage() {
+function RegisterForm() {
+  const searchParams = useSearchParams();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() =>
+    searchParams.get("error")
+      ? "আপনার Google একাউন্টটি তৈরি হয়েছে অথবা অ্যাডমিন অনুমোদনের অপেক্ষায় আছে। অনুমোদনের পর লগইন করুন।"
+      : ""
+  );
   const [loading, setLoading] = useState(false);
   const [registeredEmail, setRegisteredEmail] = useState("");
 
@@ -30,12 +36,22 @@ export default function RegisterPage() {
     if (signUpError) {
       setError(
         signUpError.message ||
-          `রেজিস্ট্রেশন ব্যর্থ হয়েছে (${signUpError.status || "Server Error"})`
+          `রেজিস্ট্রেশন ব্যর্থ হয়েছে (${signUpError.status || "Server Error"})`
       );
       return;
     }
 
     setRegisteredEmail(normalizedEmail);
+  }
+
+  async function handleGoogleRegister() {
+    setError("");
+    setLoading(true);
+    await signIn.social({
+      provider: "google",
+      callbackURL: "/calculator",
+      errorCallbackURL: "/register",
+    });
   }
 
   return (
@@ -47,11 +63,11 @@ export default function RegisterPage() {
               Pending Admin Approval
             </div>
             <h1 className="text-xl font-bold text-[#1a365d]">
-              রেজিস্ট্রেশন সম্পন্ন হয়েছে!
+              রেজিস্ট্রেশন সম্পন্ন হয়েছে!
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              আপনার একাউন্ট (<span className="font-semibold">{registeredEmail}</span>) তৈরি হয়েছে এবং বর্তমানে{" "}
-              <span className="font-semibold text-amber-700">অ্যাডমিন অনুমোদনের অপেক্ষায়</span> রয়েছে।
+              আপনার একাউন্ট (<span className="font-semibold">{registeredEmail}</span>) তৈরি হয়েছে এবং বর্তমানে{" "}
+              <span className="font-semibold text-amber-700">অ্যাডমিন অনুমোদনের অপেক্ষায়</span> রয়েছে।
               অ্যাডমিন অনুমোদন করার পর আপনি লগইন করতে পারবেন।
             </p>
             <div className="pt-2 flex flex-col sm:flex-row gap-2 justify-center">
@@ -124,6 +140,17 @@ export default function RegisterPage() {
               </button>
             </form>
 
+            <div className="divider text-xs text-slate-400 my-4">অথবা (OR)</div>
+
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleGoogleRegister}
+              className="btn btn-outline w-full gap-2"
+            >
+              Google দিয়ে রেজিস্টার করুন (Continue with Google)
+            </button>
+
             <p className="text-xs text-center text-slate-600 mt-5">
               আগেই একাউন্ট আছে?{" "}
               <Link href="/login" className="text-blue-700 font-semibold underline">
@@ -134,5 +161,19 @@ export default function RegisterPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-md mx-auto px-4 py-12 text-center text-sm text-slate-500">
+          লোড হচ্ছে...
+        </div>
+      }
+    >
+      <RegisterForm />
+    </Suspense>
   );
 }
