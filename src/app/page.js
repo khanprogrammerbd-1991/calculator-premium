@@ -70,7 +70,7 @@ export default function WelcomePage() {
       {/* Popular JBC Policy Tables */}
       <section aria-label="Popular JBC Policy Tables" className="space-y-3">
         <h2 className="text-center text-sm font-semibold text-red-600">
-          কর্পোরেশনে জনপ্রিয় পলিসিসমূহ (Popular JBC Policies)
+          কর্পোরেশনের জনপ্রিয় পলিসিসমূহ (Popular JBC Policies)
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

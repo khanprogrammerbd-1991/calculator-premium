@@ -855,8 +855,8 @@ export default function PremiumCalculator() {
                       </div>
                       <div className="text-xs text-slate-200 mt-0.5">
                         মূল বীমা অংক {formatBDT(result.sumAssured, 0)} + সম্ভাব্য
-                        বোনাস {formatBDT(result.estimatedBonus, 0)} (
-                        {result.bonusRate}৳ / হাজার / বছর)
+                        বোনাস {formatBDT(result.estimatedBonus, 0)} 
+            
                       </div>
                     </div>
 

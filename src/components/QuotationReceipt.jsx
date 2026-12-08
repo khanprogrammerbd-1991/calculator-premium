@@ -888,7 +888,7 @@ export default function QuotationReceipt({
         >
           <span>
             * জেবিসি অফিসিয়াল রেট চার্ট ও ১৭/০৯/২০২৬ তারিখের বোনাস আদেশ অনুসারে
-            প্রস্তুত।
+            প্রস্তুতকৃত*
           </span>
           <span style={{ fontWeight: "600", color: "#1a365d" }}>
             Developed By A K KHAN
