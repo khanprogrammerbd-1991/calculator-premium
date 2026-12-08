@@ -17,6 +17,8 @@ import {
   getTable09ParentBounds,
   computeCalculation,
 } from "@/lib/calculatePremium";
+import { calculateJbcAge } from "@/lib/ageHelper";
+import QuotationReceipt from "@/components/QuotationReceipt";
 
 const GUEST_LIMIT = 5;
 const GUEST_STORAGE_KEY = "jbc_guest_calc_count";
@@ -44,7 +46,10 @@ export default function PremiumCalculator() {
   const { data: session, isPending } = useSession();
 
   const [tableType, setTableType] = useState("table_05");
+  const [policyholderName, setPolicyholderName] = useState("");
+  const [ageMode, setAgeMode] = useState("age"); // "age" | "dob"
   const [age, setAge] = useState(35);
+  const [dob, setDob] = useState("");
   const [childAge, setChildAge] = useState("0–1");
   const [parentAge, setParentAge] = useState(30);
   const [pensionAge, setPensionAge] = useState(60);
@@ -80,14 +85,33 @@ export default function PremiumCalculator() {
   const isTable60 = tableType === "table_60";
   const usesPensionAge = isTable13 || isTable60;
 
+  const dobResult = useMemo(
+    () => (ageMode === "dob" ? calculateJbcAge(dob) : { age: null, exactText: "", error: "" }),
+    [ageMode, dob]
+  );
+
+  const effectiveAge = useMemo(() => {
+    if (!isTable09 && ageMode === "dob") {
+      return dobResult.age ?? "";
+    }
+    return age;
+  }, [isTable09, ageMode, dobResult.age, age]);
+
+  const effectiveParentAge = useMemo(() => {
+    if (isTable09 && ageMode === "dob") {
+      return dobResult.age ?? "";
+    }
+    return parentAge;
+  }, [isTable09, ageMode, dobResult.age, parentAge]);
+
   const availableTerms = useMemo(
-    () => getAvailableTerms(tableType, age),
-    [tableType, age]
+    () => getAvailableTerms(tableType, effectiveAge || 35),
+    [tableType, effectiveAge]
   );
 
   const availablePensionAges = useMemo(
-    () => (usesPensionAge ? getAvailablePensionAges(tableType, age) : []),
-    [tableType, age, usesPensionAge]
+    () => (usesPensionAge ? getAvailablePensionAges(tableType, effectiveAge || 35) : []),
+    [tableType, effectiveAge, usesPensionAge]
   );
 
   const t09Bounds = useMemo(
@@ -97,11 +121,11 @@ export default function PremiumCalculator() {
 
   const effectiveTerm = useMemo(() => {
     if (isTable09) return t09Bounds.term;
-    if (usesPensionAge) return Math.max(0, Number(pensionAge) - Number(age));
+    if (usesPensionAge) return Math.max(0, Number(pensionAge) - Number(effectiveAge || 0));
     if (availableTerms.includes(Number(term))) return Number(term);
     if (tableType === "table_15" && availableTerms.includes(15)) return 15;
     return availableTerms[0] ?? 12;
-  }, [isTable09, usesPensionAge, t09Bounds.term, pensionAge, age, availableTerms, term, tableType]);
+  }, [isTable09, usesPensionAge, t09Bounds.term, pensionAge, effectiveAge, availableTerms, term, tableType]);
 
   const effectivePensionAge = useMemo(() => {
     if (!usesPensionAge) return 60;
@@ -121,9 +145,12 @@ export default function PremiumCalculator() {
   const currentInputs = useMemo(
     () => ({
       tableType,
-      age,
+      policyholderName,
+      ageMode,
+      dob,
+      age: effectiveAge,
       childAge,
-      parentAge,
+      parentAge: effectiveParentAge,
       pensionAge: effectivePensionAge,
       term: effectiveTerm,
       sumAssured,
@@ -135,9 +162,12 @@ export default function PremiumCalculator() {
     }),
     [
       tableType,
-      age,
+      policyholderName,
+      ageMode,
+      dob,
+      effectiveAge,
       childAge,
-      parentAge,
+      effectiveParentAge,
       effectivePensionAge,
       effectiveTerm,
       sumAssured,
@@ -149,11 +179,23 @@ export default function PremiumCalculator() {
     ]
   );
 
-  // Logged-in users get instant live results; Guests see their latest clicked calculation
-  const liveResult = useMemo(() => computeCalculation(currentInputs), [currentInputs]);
+  const liveResult = useMemo(() => {
+    if (ageMode === "dob") {
+      if (!dob) {
+        return { error: "জন্মতারিখ নির্বাচন করুন অথবা 'বয়স (Age)' বাটনে ক্লিক করে বয়স লিখুন।" };
+      }
+      if (dobResult.error) {
+        return { error: dobResult.error };
+      }
+    }
+    return computeCalculation(currentInputs);
+  }, [ageMode, dob, dobResult.error, currentInputs]);
+
   const activeSnapshot = isGuest ? guestSnapshot : { inputs: currentInputs, result: liveResult };
   const result = activeSnapshot?.result || null;
   const displayedTable = activeSnapshot?.inputs?.tableType || tableType;
+  const displayedTableLabel =
+    tableOptions.find((opt) => opt.value === displayedTable)?.label || displayedTable;
 
   function handleGuestCalculate() {
     if (guestCount >= GUEST_LIMIT) {
@@ -161,10 +203,9 @@ export default function PremiumCalculator() {
       return;
     }
 
-    const computed = computeCalculation(currentInputs);
-    setGuestSnapshot({ inputs: currentInputs, result: computed });
+    setGuestSnapshot({ inputs: currentInputs, result: liveResult });
 
-    if (!computed.error) {
+    if (!liveResult.error) {
       const nextCount = guestCount + 1;
       localStorage.setItem(GUEST_STORAGE_KEY, String(nextCount));
       window.dispatchEvent(new Event("jbc-guest-count-change"));
@@ -195,12 +236,13 @@ export default function PremiumCalculator() {
 
   const benefits = benefitsMap[displayedTable] || benefitsMap.table_03;
   const remainingGuestTries = Math.max(0, GUEST_LIMIT - guestCount);
+  const todayIso = new Date().toISOString().split("T")[0];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Guest Mode Status Banner */}
       {isGuest && guestLoaded && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm no-print">
           <div className="text-amber-900">
             <span className="font-semibold">গেস্ট মোড (Guest View):</span>{" "}
             আপনার ফ্রি হিসাব বাকি আছে{" "}
@@ -215,7 +257,7 @@ export default function PremiumCalculator() {
       )}
 
       {/* Main Split Calculator Card */}
-      <div className="bg-white rounded-xl shadow-lg overflow-hidden flex flex-col lg:flex-row">
+      <div className="bg-white rounded-xl shadow-lg overflow-hidden flex flex-col lg:flex-row no-print">
         {/* Left: Inputs */}
         <div className="p-5 sm:p-7 flex-1 space-y-4">
           <div>
@@ -236,31 +278,100 @@ export default function PremiumCalculator() {
             </select>
           </div>
 
+          {/* Optional Policyholder Name */}
+          <div>
+            <label htmlFor="policyholderName" className="block text-sm font-medium text-gray-700 mb-1">
+              প্রস্তাবকের নাম (Policyholder Name — ঐচ্ছিক)
+            </label>
+            <input
+              id="policyholderName"
+              type="text"
+              placeholder="যেমন: Md. Abdul Karim (প্রিন্ট ও PDF-এ দেখানোর জন্য)"
+              className="input input-bordered w-full text-base"
+              value={policyholderName}
+              onChange={(e) => setPolicyholderName(e.target.value)}
+            />
+          </div>
+
+          {/* Standard Tables: Age or Date of Birth (DOB) */}
           {!isTable09 && (
-            <div>
-              <label htmlFor="age" className="block text-sm font-medium text-gray-700 mb-1">
-                {cfg.ageLabel}
-              </label>
-              <input
-                id="age"
-                type="number"
-                className="input input-bordered w-full text-base"
-                min={cfg.minAge}
-                max={cfg.maxAge}
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-              />
-              <p className="text-xs text-gray-500 mt-1">
-                বয়স সীমা: {cfg.minAge} থেকে {cfg.maxAge} বছর
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor={ageMode === "age" ? "age" : "dob"}
+                  className="block text-sm font-medium text-gray-700"
+                >
+                  {ageMode === "age" ? cfg.ageLabel : "জন্মতারিখ (Date of Birth)"}
+                </label>
+
+                <div className="join">
+                  <button
+                    type="button"
+                    onClick={() => setAgeMode("age")}
+                    className={`btn btn-xs join-item ${
+                      ageMode === "age" ? "btn-primary" : "btn-outline"
+                    }`}
+                  >
+                    বয়স (Age)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAgeMode("dob")}
+                    className={`btn btn-xs join-item ${
+                      ageMode === "dob" ? "btn-primary" : "btn-outline"
+                    }`}
+                  >
+                    জন্মতারিখ (DOB)
+                  </button>
+                </div>
+              </div>
+
+              {ageMode === "age" ? (
+                <input
+                  id="age"
+                  type="number"
+                  className="input input-bordered w-full text-base"
+                  min={cfg.minAge}
+                  max={cfg.maxAge}
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                />
+              ) : (
+                <div className="space-y-1">
+                  <input
+                    id="dob"
+                    type="date"
+                    max={todayIso}
+                    className="input input-bordered w-full text-base"
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                  />
+                  {dobResult.error && (
+                    <p className="text-xs text-red-600">{dobResult.error}</p>
+                  )}
+                  {dobResult.age !== null && (
+                    <p className="text-xs text-emerald-700 font-medium">
+                      প্রকৃত বয়স: {dobResult.exactText} →{" "}
+                      <span className="font-bold">
+                        হিসাবকৃত বীমা বয়স: {dobResult.age} বছর
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <p className="text-xs text-gray-500">
+                বয়স সীমা: {cfg.minAge} থেকে {cfg.maxAge} বছর (৬ মাস বা বেশি হলে পরবর্তী পূর্ণ বছর ধরা হয়)
               </p>
             </div>
           )}
 
+          {/* Table-09: Child Age + Parent Age or DOB */}
           {isTable09 && (
             <>
               <div>
                 <label htmlFor="childAge" className="block text-sm font-medium text-gray-700 mb-1">
-                  শিশুর বয়স (Child&apos;s Age)
+                  শিশুর বয়স (Child&apos;s Age)
                 </label>
                 <select
                   id="childAge"
@@ -276,21 +387,75 @@ export default function PremiumCalculator() {
                 </select>
               </div>
 
-              <div>
-                <label htmlFor="parentAge" className="block text-sm font-medium text-gray-700 mb-1">
-                  প্রিমিয়ামদাতা / পিতামাতার বয়স (Parent&apos;s Age)
-                </label>
-                <input
-                  id="parentAge"
-                  type="number"
-                  className="input input-bordered w-full text-base"
-                  min={t09Bounds.min}
-                  max={t09Bounds.max}
-                  value={parentAge}
-                  onChange={(e) => setParentAge(e.target.value)}
-                />
-                <p className="text-xs text-gray-500 mt-1">
-                  বয়স সীমা: {t09Bounds.min} থেকে {t09Bounds.max} বছর (মাঝামাঝি বয়সের রেট আনুপাতিক নিয়মে হিসাব করা হয়)
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor={ageMode === "age" ? "parentAge" : "parentDob"}
+                    className="block text-sm font-medium text-gray-700"
+                  >
+                    {ageMode === "age"
+                      ? "প্রিমিয়ামদাতা / পিতামাতার বয়স (Parent's Age)"
+                      : "পিতামাতার জন্মতারিখ (Parent's DOB)"}
+                  </label>
+
+                  <div className="join">
+                    <button
+                      type="button"
+                      onClick={() => setAgeMode("age")}
+                      className={`btn btn-xs join-item ${
+                        ageMode === "age" ? "btn-primary" : "btn-outline"
+                      }`}
+                    >
+                      বয়স (Age)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAgeMode("dob")}
+                      className={`btn btn-xs join-item ${
+                        ageMode === "dob" ? "btn-primary" : "btn-outline"
+                      }`}
+                    >
+                      জন্মতারিখ (DOB)
+                    </button>
+                  </div>
+                </div>
+
+                {ageMode === "age" ? (
+                  <input
+                    id="parentAge"
+                    type="number"
+                    className="input input-bordered w-full text-base"
+                    min={t09Bounds.min}
+                    max={t09Bounds.max}
+                    value={parentAge}
+                    onChange={(e) => setParentAge(e.target.value)}
+                  />
+                ) : (
+                  <div className="space-y-1">
+                    <input
+                      id="parentDob"
+                      type="date"
+                      max={todayIso}
+                      className="input input-bordered w-full text-base"
+                      value={dob}
+                      onChange={(e) => setDob(e.target.value)}
+                    />
+                    {dobResult.error && (
+                      <p className="text-xs text-red-600">{dobResult.error}</p>
+                    )}
+                    {dobResult.age !== null && (
+                      <p className="text-xs text-emerald-700 font-medium">
+                        প্রকৃত বয়স: {dobResult.exactText} →{" "}
+                        <span className="font-bold">
+                          হিসাবকৃত বীমা বয়স: {dobResult.age} বছর
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <p className="text-xs text-gray-500">
+                  বয়স সীমা: {t09Bounds.min} থেকে {t09Bounds.max} বছর (মাঝামাঝি বয়সের রেট আনুপাতিক নিয়মে হিসাব করা হয়)
                 </p>
               </div>
             </>
@@ -301,7 +466,7 @@ export default function PremiumCalculator() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="pensionAge" className="block text-sm font-medium text-gray-700 mb-1">
-                    পেনশন শুরুর বয়স (Pension Age)
+                    পেনশন শুরুর বয়স (Pension Age)
                   </label>
                   <select
                     id="pensionAge"
@@ -311,14 +476,14 @@ export default function PremiumCalculator() {
                   >
                     {availablePensionAges.map((pAge) => (
                       <option key={pAge} value={pAge}>
-                        {pAge} বছর (মেয়াদ {pAge - Number(age)} বছর)
+                        {pAge} বছর (মেয়াদ {pAge - Number(effectiveAge || 0)} বছর)
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
                   <label htmlFor="autoTerm" className="block text-sm font-medium text-gray-700 mb-1">
-                    বীমার মেয়াদ (Auto Term)
+                    বীমার মেয়াদ (Auto Term)
                   </label>
                   <input
                     id="autoTerm"
@@ -330,13 +495,13 @@ export default function PremiumCalculator() {
                 </div>
               </div>
               <p className="text-xs text-gray-500 mt-1">
-                সর্বনিম্ন মেয়াদ ৫ বছর (পেনশন শুরুর বয়স ৫৫–৬৫ বছর)
+                সর্বনিম্ন মেয়াদ ৫ বছর (পেনশন শুরুর বয়স ৫৫–৬৫ বছর)
               </p>
             </div>
           ) : (
             <div>
               <label htmlFor="term" className="block text-sm font-medium text-gray-700 mb-1">
-                পলিসি মেয়াদ (Policy Term - Years)
+                পলিসি মেয়াদ (Policy Term - Years)
               </label>
               <select
                 id="term"
@@ -353,7 +518,7 @@ export default function PremiumCalculator() {
                   availableTerms.map((t) => (
                     <option key={t} value={t}>
                       {tableType === "table_15" && t === 5
-                        ? "৫ বছর (এককালীন প্রিমিয়াম - SP)"
+                        ? "৫ বছর (এককালীন প্রিমিয়াম - SP)"
                         : `${t} বছর`}
                     </option>
                   ))
@@ -361,7 +526,7 @@ export default function PremiumCalculator() {
               </select>
               {tableType === "table_15" && (
                 <p className="text-xs text-gray-500 mt-1">
-                  ৫ বছর মেয়াদে এককালীন (SP) এবং ৬–১৫ বছর মেয়াদে নিয়মিত প্রিমিয়াম (বয়স + মেয়াদ ≤ ৭০)
+                  ৫ বছর মেয়াদে এককালীন (SP) এবং ৬–১৫ বছর মেয়াদে নিয়মিত প্রিমিয়াম (বয়স + মেয়াদ ≤ ৭০)
                 </p>
               )}
             </div>
@@ -467,7 +632,7 @@ export default function PremiumCalculator() {
 
           <div>
             <label htmlFor="mode" className="block text-sm font-medium text-gray-700 mb-1">
-              টাকা জমা দেওয়ার পদ্ধতি (Payment Mode)
+              টাকা জমা দেওয়ার পদ্ধতি (Payment Mode)
             </label>
             <select
               id="mode"
@@ -487,12 +652,12 @@ export default function PremiumCalculator() {
             </select>
             <p className="text-xs text-gray-500 mt-1">
               {isSinglePremium
-                ? "টেবিল-১৫ এর ৫ বছর মেয়াদে এককালীন প্রিমিয়াম (Single Premium) প্রযোজ্য।"
+                ? "টেবিল-১৫ এর ৫ বছর মেয়াদে এককালীন প্রিমিয়াম (Single Premium) প্রযোজ্য।"
                 : !cfg.hasRebate
-                ? "এই পলিসিতে শুধুমাত্র বার্ষিক ও ষাণ্মাসিক প্রযোজ্য (কোনো রিবেট প্রযোজ্য নয়)।"
+                ? "এই পলিসিতে শুধুমাত্র বার্ষিক ও ষাণ্মাসিক প্রযোজ্য (কোনো রিবেট প্রযোজ্য নয়)।"
                 : !cfg.allowMonthly
                 ? "এই পলিসিতে শুধুমাত্র বার্ষিক (রেট − ৪) ও ষাণ্মাসিক (রেট − ৩.৫) প্রযোজ্য।"
-                : "বার্ষিক প্রিমিয়ামে রেট থেকে ৪ এবং ষাণ্মাসিকে ৩.৫ বাদ দেওয়া হয়।"}
+                : "বার্ষিক প্রিমিয়ামে রেট থেকে ৪ এবং ষাণ্মাসিকে ৩.৫ বাদ দেওয়া হয়।"}
             </p>
           </div>
 
@@ -559,7 +724,7 @@ export default function PremiumCalculator() {
 
                     <div className="bg-white/10 rounded-lg p-3">
                       <div className="text-xs text-slate-300">
-                        মেয়াদকালীন মৃত্যুতে মোট সুবিধা (১৫ গুণ)
+                        মেয়াদকালীন মৃত্যুতে মোট সুবিধা (১৫ গুণ)
                       </div>
                       <div className="text-lg font-semibold text-[#fbd38d]">
                         {formatBDT(result.deathTotal, 0)}
@@ -580,7 +745,7 @@ export default function PremiumCalculator() {
                     </div>
 
                     <div className="bg-white/10 rounded-lg p-3">
-                      <div className="text-xs text-slate-300">মেয়াদ শেষে প্রাপ্তি (Maturity Benefit)</div>
+                      <div className="text-xs text-slate-300">মেয়াদ শেষে প্রাপ্তি (Maturity Benefit)</div>
                       <div className="text-lg font-semibold text-[#90cdf4]">
                         {formatBDT(result.maturityTotal, 0)}
                       </div>
@@ -602,13 +767,13 @@ export default function PremiumCalculator() {
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span>২য় কিস্তি ({Math.round((result.term * 2) / 3)} বছর পর — ২৫%)</span>
+                          <span>২য় কিস্তি ({Math.round((result.term * 2) / 3)} বছর পর — ২৫%)</span>
                           <span className="font-semibold text-[#90cdf4]">
                             {formatBDT(result.sumAssured * 0.25, 0)}
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span>৩য় কিস্তি ({result.term} বছর শেষে — ৫০% + বোনাস)</span>
+                          <span>৩য় কিস্তি ({result.term} বছর শেষে — ৫০% + বোনাস)</span>
                           <span className="font-semibold text-[#90cdf4]">
                             {formatBDT(result.sumAssured * 0.5 + result.estimatedBonus, 0)}
                           </span>
@@ -647,16 +812,16 @@ export default function PremiumCalculator() {
                     {displayedTable === "table_09" && (
                       <div className="bg-white/10 rounded-lg p-3 text-xs space-y-1.5">
                         <div className="text-[#fbd38d] font-semibold">
-                          শিশু নিরাপত্তা: প্রিমিয়ামদাতার মৃত্যুতে বিশেষ সুবিধা
+                          শিশু নিরাপত্তা: প্রিমিয়ামদাতার মৃত্যুতে বিশেষ সুবিধা
                         </div>
                         <div className="flex justify-between">
-                          <span>বার্ষিক ভাতা (মেয়াদ পর্যন্ত, ১০০/হাজার)</span>
+                          <span>বার্ষিক ভাতা (মেয়াদ পর্যন্ত, ১০০/হাজার)</span>
                           <span className="font-semibold text-[#90cdf4]">
                             {formatBDT((result.sumAssured / 1000) * 100, 0)} / বছর
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span>মৃত্যুতে প্রিমিয়াম মওকুফ</span>
+                          <span>মৃত্যুতে প্রিমিয়াম মওকুফ</span>
                           <span className="font-semibold text-[#90cdf4]">১০০% মওকুফ</span>
                         </div>
                       </div>
@@ -733,10 +898,25 @@ export default function PremiumCalculator() {
           </div>
 
           <p className="text-[11px] text-slate-400 text-center">
-            * প্রিমিয়াম হিসাবটি জেবিসি অফিসিয়াল রেট চার্ট এবং বোনাস হিসাবটি ১৭/০৯/২০২৬ তারিখের অন্তর্বর্তীকালীন বোনাস আদেশ অনুযায়ী করা হয়েছে।
+            * বোনাসের হিসাব ১৭/০৯/২০২৬ তারিখের অন্তর্বর্তীকালীন বোনাস আদেশ অনুসারে করা হয়েছে।
+          </p>
+          <p className="text-[11px] text-red-400 text-center">
+            Developed By A K KHAN
           </p>
         </div>
       </div>
+
+      {/* Print & PDF Export Quotation Card */}
+      {activeSnapshot && result && !result.error && (
+        <QuotationReceipt
+          policyholderName={policyholderName || activeSnapshot.inputs.policyholderName}
+          tableLabel={displayedTableLabel}
+          displayedTable={displayedTable}
+          inputs={activeSnapshot.inputs}
+          result={result}
+          benefits={benefits}
+        />
+      )}
     </div>
   );
 }

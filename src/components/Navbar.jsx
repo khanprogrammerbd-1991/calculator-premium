@@ -42,7 +42,8 @@ export default function Navbar() {
                 href="/change-password"
                 className="btn btn-ghost btn-xs sm:btn-sm text-blue-100"
               >
-                পাসওয়ার্ড
+                পাসওয়ার্ড পরিবর্তন
+                
               </Link>
 
               <span className="hidden md:inline-block bg-blue-900/70 border border-blue-700 px-2.5 py-1 rounded-md text-xs">

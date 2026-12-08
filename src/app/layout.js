@@ -75,7 +75,7 @@ export default function RootLayout({ children }) {
 
         <footer className="bg-white border-t border-slate-200 mt-10">
           <div className="max-w-5xl mx-auto px-4 py-4 text-xs text-red-500 flex flex-col sm:flex-row justify-between gap-2">
-            <p>জেবিসি অফিসিয়াল রেট চার্ট ও ১৭/০৯/২০২৬ তারিখের বোনাস আদেশ অনুসারে প্রস্তুত।</p>
+            <p>@2026 Bay Technology</p>
             <p>Developed by A K KHAN</p>
           </div>
         </footer>
