@@ -747,7 +747,7 @@ export default function PremiumCalculator() {
                 required
                 className="input input-bordered w-full text-base"
                 min={cfg.minSA}
-                step={1000}
+                step={1}
                 value={sumAssured}
                 onChange={(e) => setSumAssured(e.target.value)}
               />
