@@ -40,37 +40,6 @@ export function getInterpolatedTable07Rate(age, term) {
   return rLow + ((rHigh - rLow) / 5) * diff;
 }
 
-export function getAvailableTerms(tableType, age) {
-  if (tableType === "table_09" || tableType === "table_13" || tableType === "table_60") {
-    return [];
-  }
-  const ageNum = parseInt(age, 10);
-  if (isNaN(ageNum)) return [];
-
-  if (tableType === "table_07") {
-    const rates = insuranceData.table_07.rates;
-    if (ageNum < 20 || ageNum > 50) return [];
-    if (ageNum <= 25) return Object.keys(rates["25"]).map(Number).sort((a, b) => a - b);
-    if (ageNum % 5 === 0) return Object.keys(rates[String(ageNum)] || {}).map(Number).sort((a, b) => a - b);
-    const low = Math.floor(ageNum / 5) * 5;
-    const high = low + 5;
-    const highTerms = Object.keys(rates[String(high)] || {}).map(Number);
-    const lowMap = rates[String(low)] || {};
-    return highTerms.filter((t) => lowMap[String(t)] !== undefined).sort((a, b) => a - b);
-  }
-
-  const currentRates = insuranceData[tableType]?.rates;
-  if (!currentRates || !currentRates[String(ageNum)]) return [];
-  return Object.keys(currentRates[String(ageNum)]).map(Number).sort((a, b) => a - b);
-}
-
-export function getAvailablePensionAges(tableType, entryAge) {
-  const ageNum = parseInt(entryAge, 10);
-  const ratesForAge = insuranceData[tableType]?.rates?.[String(ageNum)];
-  if (!ratesForAge) return [];
-  return Object.keys(ratesForAge).map(Number).sort((a, b) => a - b);
-}
-
 export function getTable09ParentBounds(childAge) {
   const row = insuranceData.table_09.rates[childAge];
   if (!row) return { min: 20, max: 40, term: 24 };
@@ -122,27 +91,38 @@ export function computeCalculation({
     const ageRates = insuranceData.table_13.rates[String(entryAge)];
 
     if (!ageRates || !ageRates[String(pAge)]) {
-      return { error: "সঠিক প্রবেশকালীন বয়স (২০–৬০) এবং পেনশন শুরুর বয়স (৫৫–৬৫, সর্বনিম্ন ৫ বছর মেয়াদ) নির্বাচন করুন।" };
+      return {
+        error:
+          "সঠিক প্রবেশকালীন বয়স (২০–৬০) এবং পেনশন শুরুর বয়স (৫৫–৬৫, সর্বনিম্ন ৫ বছর মেয়াদ) নির্বাচন করুন।",
+      };
     }
     if (isNaN(rawAmount) || rawAmount <= 0) {
       return { error: "সঠিক পেনশনের পরিমাণ লিখুন।" };
     }
 
-    const annualPension = pensionInputBasis === "monthly" ? rawAmount * 12 : rawAmount;
+    const annualPension =
+      pensionInputBasis === "monthly" ? rawAmount * 12 : rawAmount;
     const monthlyPension = annualPension / 12;
 
     if (annualPension < 10000) {
-      return { error: "সর্বনিম্ন বার্ষিক পেনশন ১০,০০০ টাকা হতে হবে (মাসিক ন্যূনতম ৮৩৪ টাকা)।" };
+      return {
+        error:
+          "সর্বনিম্ন বার্ষিক পেনশন ১০,০০০ টাকা হতে হবে (মাসিক ন্যূনতম ৮৩৪ টাকা)।",
+      };
     }
 
     const baseRate = ageRates[String(pAge)];
     const yearlyPremium = (annualPension / 1000) * baseRate;
-    const finalPremium = mode === "half_yearly" ? yearlyPremium / 2 : yearlyPremium;
+    const finalPremium =
+      mode === "half_yearly" ? yearlyPremium / 2 : yearlyPremium;
 
     return {
       error: null,
       isPension13: true,
-      modePremiumLabel: `আপনার ${modeMeta.bn} প্রিমিয়াম (${mode === "yearly" ? "Yearly" : "Half-Yearly"})`,
+      term: pAge - entryAge,
+      modePremiumLabel: `আপনার ${modeMeta.bn} প্রিমিয়াম (${
+        mode === "yearly" ? "Yearly" : "Half-Yearly"
+      })`,
       premiumFormatted: `${formatBDT(finalPremium, 2)} ${modeMeta.unit}`,
       monthlyPension,
       annualPension,
@@ -158,7 +138,12 @@ export function computeCalculation({
     return { error: "সঠিক বীমা অংক (Sum Assured) লিখুন।" };
   }
   if (sa < cfg.minSA) {
-    return { error: `এই পলিসির জন্য সর্বনিম্ন বীমা অংক ${formatBDT(cfg.minSA, 0)} হতে হবে।` };
+    return {
+      error: `এই পলিসির জন্য সর্বনিম্ন বীমা অংক ${formatBDT(
+        cfg.minSA,
+        0
+      )} হতে হবে।`,
+    };
   }
 
   let baseRate = null;
@@ -170,14 +155,19 @@ export function computeCalculation({
     resolvedTerm = bounds.term;
     baseRate = getInterpolatedTable09Rate(childAge, parentAgeNum);
     if (baseRate === null) {
-      return { error: `এই শিশুর বয়সের জন্য পিতামাতার বয়স ${bounds.min} থেকে ${bounds.max} বছরের মধ্যে হতে হবে।` };
+      return {
+        error: `এই শিশুর বয়সের জন্য পিতামাতার বয়স ${bounds.min} থেকে ${bounds.max} বছরের মধ্যে হতে হবে।`,
+      };
     }
   } else if (tableType === "table_60") {
     const entryAge = parseInt(age, 10);
     const pAge = parseInt(pensionAge, 10);
     const ageRow = insuranceData.table_60.rates[String(entryAge)];
     if (!ageRow || !ageRow[String(pAge)]) {
-      return { error: "সঠিক প্রবেশকালীন বয়স (২০–৬০) এবং পেনশন শুরুর বয়স (৫৫–৬৫, সর্বনিম্ন ৫ বছর মেয়াদ) নির্বাচন করুন।" };
+      return {
+        error:
+          "সঠিক প্রবেশকালীন বয়স (২০–৬০) এবং পেনশন শুরুর বয়স (৫৫–৬৫, সর্বনিম্ন ৫ বছর মেয়াদ) নির্বাচন করুন।",
+      };
     }
     baseRate = ageRow[String(pAge)];
     resolvedTerm = pAge - entryAge;
@@ -185,19 +175,26 @@ export function computeCalculation({
     const ageNum = parseInt(age, 10);
     baseRate = getInterpolatedTable07Rate(ageNum, resolvedTerm);
     if (baseRate === null) {
-      return { error: "ম্যারেজ এন্ডাওমেন্ট পলিসির জন্য অভিভাবকের বয়স ২০ থেকে ৫০ বছরের মধ্যে হতে হবে।" };
+      return {
+        error:
+          "ম্যারেজ এন্ডাওমেন্ট পলিসির জন্য অভিভাবকের বয়স ২০ থেকে ৫০ বছরের মধ্যে হতে হবে।",
+      };
     }
   } else {
     const ageNum = parseInt(age, 10);
     const ageRow = insuranceData[tableType]?.rates?.[String(ageNum)];
     if (!ageRow) {
-      return { error: `এই পলিসির জন্য বয়স অবশ্যই ${cfg.minAge} থেকে ${cfg.maxAge} বছরের মধ্যে হতে হবে।` };
+      return {
+        error: `এই পলিসির জন্য বয়স অবশ্যই ${cfg.minAge} থেকে ${cfg.maxAge} বছরের মধ্যে হতে হবে।`,
+      };
     }
     baseRate = ageRow[String(resolvedTerm)];
   }
 
   if (baseRate === null || baseRate === undefined) {
-    return { error: "দুঃখিত, এই বয়স ও মেয়াদের জন্য চার্টে কোনো রেট পাওয়া যায়নি।" };
+    return {
+      error: "দুঃখিত, এই বয়স ও মেয়াদের জন্য চার্টে কোনো রেট পাওয়া যায়নি।",
+    };
   }
 
   const isSinglePremium = tableType === "table_15" && resolvedTerm === 5;
@@ -210,7 +207,9 @@ export function computeCalculation({
   const femaleExtra = getFemaleUneducatedExtra(tableType, gender, educated);
   const effectiveRate = Math.max(0, baseRate - rebate + femaleExtra);
   const annualEquivalent = (sa / 1000) * effectiveRate;
-  const finalPremium = isSinglePremium ? annualEquivalent : annualEquivalent / modeMeta.perYear;
+  const finalPremium = isSinglePremium
+    ? annualEquivalent
+    : annualEquivalent / modeMeta.perYear;
 
   const bonusRate = getBonusRate(resolvedTerm);
   const estimatedBonus = (sa / 1000) * bonusRate * resolvedTerm;
@@ -225,8 +224,8 @@ export function computeCalculation({
     estimatedBonus,
     maturityTotal,
     modePremiumLabel: isSinglePremium
-      ? "আপনার এককালীন প্রিমিয়াম (Single Premium)"
-      : `আপনার ${modeMeta.bn} প্রিমিয়াম`,
+      ? "আপনার এককালীন প্রিমিয়াম (Single Premium)"
+      : `আপনার ${modeMeta.bn} প্রিমিয়াম`,
     premiumFormatted: `${formatBDT(finalPremium, 2)} ${modeMeta.unit}`,
   };
 }
