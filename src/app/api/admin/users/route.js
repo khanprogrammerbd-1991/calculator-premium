@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { ObjectId } from "mongodb";
-import { auth } from "@/lib/auth";
+import { auth, revokeUserSessions } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 
 function buildUserIdFilter(userId) {
@@ -34,7 +34,7 @@ export async function POST(request) {
       approved = true,
     } = await request.json();
 
-    const cleanName = typeof name === "string" ? name.trim() : "";
+    const cleanName = typeof name === "string" ? name.trim().slice(0, 80) : "";
     const cleanEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
     const cleanPassword = typeof password === "string" ? password.trim() : "";
 
@@ -45,9 +45,16 @@ export async function POST(request) {
       );
     }
 
-    if (cleanPassword.length < 6) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return NextResponse.json(
-        { error: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" },
+        { error: "সঠিক ইমেইল ঠিকানা দিন।" },
+        { status: 400 }
+      );
+    }
+
+    if (cleanPassword.length < 8) {
+      return NextResponse.json(
+        { error: "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।" },
         { status: 400 }
       );
     }
@@ -110,7 +117,12 @@ export async function POST(request) {
   } catch (error) {
     console.error("Admin Create User Error:", error);
     return NextResponse.json(
-      { error: error?.body?.message || error?.message || "ব্যবহারকারী তৈরিতে সমস্যা হয়েছে।" },
+      {
+        error:
+          error?.body?.message ||
+          error?.message ||
+          "ব্যবহারকারী তৈরিতে সমস্যা হয়েছে।",
+      },
       { status: error?.statusCode || 500 }
     );
   }
@@ -122,92 +134,106 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const { userId, role, approved, newPassword } = await request.json();
-  if (!userId) {
-    return NextResponse.json({ error: "User ID is required." }, { status: 400 });
-  }
+  try {
+    const { userId, role, approved, newPassword } = await request.json();
+    if (!userId) {
+      return NextResponse.json({ error: "User ID is required." }, { status: 400 });
+    }
 
-  if (userId === session.user.id) {
-    return NextResponse.json(
-      { error: "আপনি নিজের অ্যাডমিন একাউন্ট এখান থেকে পরিবর্তন করতে পারবেন না।" },
-      { status: 400 }
-    );
-  }
-
-  const db = await getDb();
-  const linkedUserIds = ObjectId.isValid(userId)
-    ? [userId, new ObjectId(userId)]
-    : [userId];
-
-  // Admin password reset for a member who forgot their password
-  if (newPassword !== undefined) {
-    if (typeof newPassword !== "string" || newPassword.trim().length < 6) {
+    if (String(userId) === String(session.user.id)) {
       return NextResponse.json(
-        { error: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" },
+        { error: "আপনি নিজের অ্যাডমিন একাউন্ট এখান থেকে পরিবর্তন করতে পারবেন না।" },
         { status: 400 }
       );
     }
 
-    const ctx = await auth.$context;
-    const hashedPassword = await ctx.password.hash(newPassword.trim());
+    const db = await getDb();
+    const linkedUserIds = ObjectId.isValid(userId)
+      ? [userId, new ObjectId(userId)]
+      : [userId];
 
-    const accountUpdate = await db.collection("account").updateOne(
-      { userId: { $in: linkedUserIds }, providerId: "credential" },
-      { $set: { password: hashedPassword, updatedAt: new Date() } }
-    );
+    // Admin password reset for a member who forgot their password
+    if (newPassword !== undefined) {
+      if (typeof newPassword !== "string" || newPassword.trim().length < 8) {
+        return NextResponse.json(
+          { error: "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।" },
+          { status: 400 }
+        );
+      }
 
-    if (accountUpdate.matchedCount === 0) {
+      const ctx = await auth.$context;
+      const hashedPassword = await ctx.password.hash(newPassword.trim());
+
+      const accountUpdate = await db.collection("account").updateOne(
+        { userId: { $in: linkedUserIds }, providerId: "credential" },
+        { $set: { password: hashedPassword, updatedAt: new Date() } }
+      );
+
+      if (accountUpdate.matchedCount === 0) {
+        return NextResponse.json(
+          { error: "এই ব্যবহারকারীর পাসওয়ার্ড একাউন্ট খুঁজে পাওয়া যায়নি।" },
+          { status: 404 }
+        );
+      }
+
+      await revokeUserSessions(userId);
+
+      return NextResponse.json({ message: "পাসওয়ার্ড সফলভাবে রিসেট করা হয়েছে।" });
+    }
+
+    const updates = { updatedAt: new Date() };
+
+    if (role !== undefined) {
+      if (!["member", "admin"].includes(role)) {
+        return NextResponse.json({ error: "Invalid role." }, { status: 400 });
+      }
+      updates.role = role;
+      if (role === "admin") {
+        updates.approved = true;
+      }
+    }
+
+    if (approved !== undefined) {
+      if (typeof approved !== "boolean") {
+        return NextResponse.json(
+          { error: "Invalid approval value." },
+          { status: 400 }
+        );
+      }
+      updates.approved = approved;
+    }
+
+    if (Object.keys(updates).length === 1) {
       return NextResponse.json(
-        { error: "এই ব্যবহারকারীর পাসওয়ার্ড একাউন্ট খুঁজে পাওয়া যায়নি।" },
-        { status: 404 }
+        { error: "No valid fields to update." },
+        { status: 400 }
       );
     }
 
-    await db.collection("session").deleteMany({ userId: { $in: linkedUserIds } });
+    const result = await db
+      .collection("user")
+      .updateOne(buildUserIdFilter(userId), { $set: updates });
 
-    return NextResponse.json({ message: "পাসওয়ার্ড সফলভাবে রিসেট করা হয়েছে।" });
-  }
-
-  const updates = { updatedAt: new Date() };
-
-  if (role !== undefined) {
-    if (!["member", "admin"].includes(role)) {
-      return NextResponse.json({ error: "Invalid role." }, { status: 400 });
+    if (result.matchedCount === 0) {
+      return NextResponse.json({ error: "User not found." }, { status: 404 });
     }
-    updates.role = role;
-    if (role === "admin") {
-      updates.approved = true;
+
+    if (updates.approved === false) {
+      await revokeUserSessions(userId);
     }
+
+    return NextResponse.json({
+      message: "User updated successfully.",
+      role: updates.role,
+      approved: updates.approved,
+    });
+  } catch (error) {
+    console.error("Admin Update User Error:", error);
+    return NextResponse.json(
+      { error: "ব্যবহারকারীর তথ্য আপডেট করতে সমস্যা হয়েছে।" },
+      { status: 500 }
+    );
   }
-
-  if (approved !== undefined) {
-    if (typeof approved !== "boolean") {
-      return NextResponse.json({ error: "Invalid approval value." }, { status: 400 });
-    }
-    updates.approved = approved;
-  }
-
-  if (Object.keys(updates).length === 1) {
-    return NextResponse.json({ error: "No valid fields to update." }, { status: 400 });
-  }
-
-  const result = await db
-    .collection("user")
-    .updateOne(buildUserIdFilter(userId), { $set: updates });
-
-  if (result.matchedCount === 0) {
-    return NextResponse.json({ error: "User not found." }, { status: 404 });
-  }
-
-  if (updates.approved === false) {
-    await db.collection("session").deleteMany({ userId: { $in: linkedUserIds } });
-  }
-
-  return NextResponse.json({
-    message: "User updated successfully.",
-    role: updates.role,
-    approved: updates.approved,
-  });
 }
 
 export async function DELETE(request) {
@@ -216,33 +242,43 @@ export async function DELETE(request) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const { userId } = await request.json();
-  if (!userId) {
-    return NextResponse.json({ error: "User ID is required." }, { status: 400 });
-  }
+  try {
+    const { userId } = await request.json();
+    if (!userId) {
+      return NextResponse.json({ error: "User ID is required." }, { status: 400 });
+    }
 
-  if (userId === session.user.id) {
+    if (String(userId) === String(session.user.id)) {
+      return NextResponse.json(
+        { error: "আপনি নিজের অ্যাডমিন একাউন্ট মুছে ফেলতে পারবেন না।" },
+        { status: 400 }
+      );
+    }
+
+    const db = await getDb();
+    const deleted = await db
+      .collection("user")
+      .deleteOne(buildUserIdFilter(userId));
+
+    if (deleted.deletedCount === 0) {
+      return NextResponse.json({ error: "User not found." }, { status: 404 });
+    }
+
+    const linkedUserIds = ObjectId.isValid(userId)
+      ? [userId, new ObjectId(userId)]
+      : [userId];
+
+    await Promise.all([
+      revokeUserSessions(userId),
+      db.collection("account").deleteMany({ userId: { $in: linkedUserIds } }),
+    ]);
+
+    return NextResponse.json({ message: "User deleted successfully." });
+  } catch (error) {
+    console.error("Admin Delete User Error:", error);
     return NextResponse.json(
-      { error: "আপনি নিজের অ্যাডমিন একাউন্ট মুছে ফেলতে পারবেন না।" },
-      { status: 400 }
+      { error: "ব্যবহারকারী মুছে ফেলতে সমস্যা হয়েছে।" },
+      { status: 500 }
     );
   }
-
-  const db = await getDb();
-  const deleted = await db.collection("user").deleteOne(buildUserIdFilter(userId));
-
-  if (deleted.deletedCount === 0) {
-    return NextResponse.json({ error: "User not found." }, { status: 404 });
-  }
-
-  const linkedUserIds = ObjectId.isValid(userId)
-    ? [userId, new ObjectId(userId)]
-    : [userId];
-
-  await Promise.all([
-    db.collection("session").deleteMany({ userId: { $in: linkedUserIds } }),
-    db.collection("account").deleteMany({ userId: { $in: linkedUserIds } }),
-  ]);
-
-  return NextResponse.json({ message: "User deleted successfully." });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useSyncExternalStore } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
@@ -9,37 +9,15 @@ import {
   tableConfig,
   childAgeOptions,
   benefitsMap,
-} from "@/data/insuranceRates";
-import {
   formatBDT,
   getAvailableTerms,
   getAvailablePensionAges,
   getTable09ParentBounds,
-  computeCalculation,
-} from "@/lib/calculatePremium";
+} from "@/data/policyMeta";
 import { calculateJbcAge } from "@/lib/ageHelper";
 import QuotationReceipt from "@/components/QuotationReceipt";
 
 const GUEST_LIMIT = 5;
-const GUEST_STORAGE_KEY = "jbc_guest_calc_count";
-
-function subscribeGuestStorage(callback) {
-  window.addEventListener("storage", callback);
-  window.addEventListener("jbc-guest-count-change", callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener("jbc-guest-count-change", callback);
-  };
-}
-
-function getGuestCountSnapshot() {
-  const saved = parseInt(localStorage.getItem(GUEST_STORAGE_KEY) || "0", 10);
-  return isNaN(saved) ? 0 : saved;
-}
-
-function getGuestCountServerSnapshot() {
-  return null;
-}
 
 export default function PremiumCalculator() {
   const router = useRouter();
@@ -60,24 +38,35 @@ export default function PremiumCalculator() {
   const [gender, setGender] = useState("");
   const [educated, setEducated] = useState("");
   const [mode, setMode] = useState("yearly");
+
   const [calculatedSnapshot, setCalculatedSnapshot] = useState(null);
+  const [isCalculating, setIsCalculating] = useState(false);
+  const [guestRemaining, setGuestRemaining] = useState(null);
 
-  const storedGuestCount = useSyncExternalStore(
-    subscribeGuestStorage,
-    getGuestCountSnapshot,
-    getGuestCountServerSnapshot
-  );
-
-  const guestLoaded = storedGuestCount !== null;
-  const guestCount = storedGuestCount ?? 0;
   const isGuest = !isPending && !session;
 
-  // Redirect guest to Sign Up if all 5 free calculations were already used
+  // Fetch server-verified guest quota from signed httpOnly cookie
   useEffect(() => {
-    if (guestLoaded && !isPending && !session && guestCount >= GUEST_LIMIT) {
-      router.replace("/register?reason=guest_limit");
-    }
-  }, [guestLoaded, isPending, session, guestCount, router]);
+    if (isPending || session) return;
+    let active = true;
+
+    fetch("/api/calculate")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        if (typeof data.guestRemaining === "number") {
+          setGuestRemaining(data.guestRemaining);
+          if (data.guestRemaining <= 0) {
+            router.replace("/register?reason=guest_limit");
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [isPending, session, router]);
 
   const cfg = tableConfig[tableType];
   const isTable09 = tableType === "table_09";
@@ -162,7 +151,7 @@ export default function PremiumCalculator() {
   const currentInputs = useMemo(
     () => ({
       tableType,
-      policyholderName,
+      policyholderName: policyholderName.trim().slice(0, 80),
       ageMode,
       dob,
       age: effectiveAge,
@@ -196,22 +185,6 @@ export default function PremiumCalculator() {
     ]
   );
 
-  const pendingResult = useMemo(() => {
-    if (ageMode === "dob") {
-      if (!dob) {
-        return {
-          error:
-            "জন্মতারিখ নির্বাচন করুন অথবা 'বয়স (Age)' বাটনে ক্লিক করে বয়স লিখুন।",
-        };
-      }
-      if (dobResult.error) {
-        return { error: dobResult.error };
-      }
-    }
-    return computeCalculation(currentInputs);
-  }, [ageMode, dob, dobResult.error, currentInputs]);
-
-  // Only show results after the user clicks the Calculate button
   const result = calculatedSnapshot?.result || null;
   const displayedTable = calculatedSnapshot?.inputs?.tableType || tableType;
   const displayedTableLabel =
@@ -222,18 +195,78 @@ export default function PremiumCalculator() {
     calculatedSnapshot !== null &&
     JSON.stringify(currentInputs) !== JSON.stringify(calculatedSnapshot.inputs);
 
-  function handleCalculate() {
-    if (isGuest && guestCount >= GUEST_LIMIT) {
+  async function handleCalculate() {
+    if (isGuest && guestRemaining !== null && guestRemaining <= 0) {
       router.push("/register?reason=guest_limit");
       return;
     }
 
-    setCalculatedSnapshot({ inputs: currentInputs, result: pendingResult });
+    if (ageMode === "dob") {
+      if (!dob) {
+        setCalculatedSnapshot({
+          inputs: currentInputs,
+          result: {
+            error:
+              "জন্মতারিখ নির্বাচন করুন অথবা 'বয়স (Age)' বাটনে ক্লিক করে বয়স লিখুন।",
+          },
+          benefits: benefitsMap[tableType] || benefitsMap.table_03,
+        });
+        return;
+      }
+      if (dobResult.error) {
+        setCalculatedSnapshot({
+          inputs: currentInputs,
+          result: { error: dobResult.error },
+          benefits: benefitsMap[tableType] || benefitsMap.table_03,
+        });
+        return;
+      }
+    }
 
-    if (isGuest && !pendingResult.error) {
-      const nextCount = guestCount + 1;
-      localStorage.setItem(GUEST_STORAGE_KEY, String(nextCount));
-      window.dispatchEvent(new Event("jbc-guest-count-change"));
+    setIsCalculating(true);
+    try {
+      const response = await fetch("/api/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(currentInputs),
+      });
+
+      const data = await response.json();
+
+      if (typeof data.guestRemaining === "number") {
+        setGuestRemaining(data.guestRemaining);
+      }
+
+      if (data.code === "GUEST_LIMIT_REACHED") {
+        router.push("/register?reason=guest_limit");
+        return;
+      }
+
+      if (!response.ok) {
+        setCalculatedSnapshot({
+          inputs: currentInputs,
+          result: { error: data.error || "হিসাব করতে সমস্যা হয়েছে।" },
+          benefits: benefitsMap[tableType] || benefitsMap.table_03,
+        });
+        return;
+      }
+
+      setCalculatedSnapshot({
+        inputs: currentInputs,
+        result: data.result,
+        benefits:
+          data.benefits || benefitsMap[tableType] || benefitsMap.table_03,
+      });
+    } catch {
+      setCalculatedSnapshot({
+        inputs: currentInputs,
+        result: {
+          error: "নেটওয়ার্ক সমস্যার কারণে হিসাব সম্পন্ন হয়নি। আবার চেষ্টা করুন।",
+        },
+        benefits: benefitsMap[tableType] || benefitsMap.table_03,
+      });
+    } finally {
+      setIsCalculating(false);
     }
   }
 
@@ -242,7 +275,7 @@ export default function PremiumCalculator() {
     const nextCfg = tableConfig[nextTable];
     if (nextTable !== "table_09" && nextCfg.minAge !== null) {
       const a = Number(age);
-      if (isNaN(a) || a < nextCfg.minAge) setAge(35);
+      if (Number.isNaN(a) || a < nextCfg.minAge) setAge(35);
       else if (a > nextCfg.maxAge) setAge(nextCfg.maxAge);
     }
     if (nextTable !== "table_13" && Number(sumAssured) < nextCfg.minSA) {
@@ -254,28 +287,33 @@ export default function PremiumCalculator() {
     if (basis === pensionInputBasis) return;
     const val = parseFloat(pensionAmount);
     setPensionInputBasis(basis);
-    if (!isNaN(val) && val > 0) {
+    if (!Number.isNaN(val) && val > 0) {
       setPensionAmount(
         basis === "monthly" ? Math.round(val / 12) : Math.round(val * 12)
       );
     }
   }
 
-  const benefits = benefitsMap[displayedTable] || benefitsMap.table_03;
-  const remainingGuestTries = Math.max(0, GUEST_LIMIT - guestCount);
+  const benefits =
+    calculatedSnapshot?.benefits ||
+    benefitsMap[displayedTable] ||
+    benefitsMap.table_03;
+
+  const remainingTriesDisplay =
+    guestRemaining !== null ? guestRemaining : GUEST_LIMIT;
   const todayIso =
     ageMode === "dob" ? new Date().toLocaleDateString("en-CA") : undefined;
 
   return (
     <div className="space-y-5">
       {/* Guest Mode Status Banner */}
-      {isGuest && guestLoaded && (
+      {isGuest && guestRemaining !== null && (
         <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm no-print">
           <div className="text-amber-900">
             <span className="font-semibold">গেস্ট মোড (Guest View):</span>{" "}
             আপনার ফ্রি হিসাব বাকি আছে{" "}
             <span className="badge badge-warning font-bold">
-              {remainingGuestTries} / {GUEST_LIMIT}টি
+              {remainingTriesDisplay} / {GUEST_LIMIT}টি
             </span>
           </div>
           <Link href="/register" className="btn btn-xs btn-primary">
@@ -309,7 +347,7 @@ export default function PremiumCalculator() {
             </select>
           </div>
 
-          {/* Optional Policyholder Name */}
+          {/* Optional Policyholder Name (Max 80 chars) */}
           <div>
             <label
               htmlFor="policyholderName"
@@ -320,6 +358,7 @@ export default function PremiumCalculator() {
             <input
               id="policyholderName"
               type="text"
+              maxLength={80}
               placeholder="যেমন: Md. Abdul Karim (প্রিন্ট ও PDF-এ দেখানোর জন্য)"
               className="input input-bordered w-full text-base"
               value={policyholderName}
@@ -734,16 +773,18 @@ export default function PremiumCalculator() {
             </p>
           </div>
 
-          {/* Calculate Button for All Users */}
+          {/* Calculate Button */}
           <button
             type="button"
-            disabled={isPending}
+            disabled={isPending || isCalculating}
             onClick={handleCalculate}
             className="btn btn-primary w-full text-base font-semibold shadow-sm"
           >
-            {isGuest
-              ? remainingGuestTries > 0
-                ? `হিসাব করুন (Calculate — বাকি আছে ${remainingGuestTries}টি)`
+            {isCalculating
+              ? "হিসাব করা হচ্ছে..."
+              : isGuest
+              ? remainingTriesDisplay > 0
+                ? `হিসাব করুন (Calculate — বাকি আছে ${remainingTriesDisplay}টি)`
                 : "ফ্রি সীমা শেষ — Sign Up করুন"
               : "হিসাব করুন (Calculate Premium)"}
           </button>
@@ -783,7 +824,7 @@ export default function PremiumCalculator() {
                   </div>
                 )}
 
-                {isGuest && guestCount >= GUEST_LIMIT && (
+                {isGuest && guestRemaining === 0 && (
                   <div className="bg-amber-500/20 border border-amber-300 text-amber-100 p-3 rounded-lg text-xs flex items-center justify-between gap-2">
                     <span>
                       এটি আপনার ৫ম (শেষ) ফ্রি হিসাব। পরবর্তী হিসাবের জন্য
@@ -855,8 +896,8 @@ export default function PremiumCalculator() {
                       </div>
                       <div className="text-xs text-slate-200 mt-0.5">
                         মূল বীমা অংক {formatBDT(result.sumAssured, 0)} + সম্ভাব্য
-                        বোনাস {formatBDT(result.estimatedBonus, 0)} 
-            
+                        বোনাস {formatBDT(result.estimatedBonus, 0)} (
+                        {result.bonusRate}৳ / হাজার / বছর)
                       </div>
                     </div>
 
@@ -1049,7 +1090,7 @@ export default function PremiumCalculator() {
         </div>
       </div>
 
-      {/* Print & PDF Export Quotation Card (Appears only after clicking Calculate) */}
+      {/* Print & PDF Export Quotation Card */}
       {calculatedSnapshot && result && !result.error && (
         <QuotationReceipt
           policyholderName={

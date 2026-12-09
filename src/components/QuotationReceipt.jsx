@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatBDT } from "@/lib/calculatePremium";
+import { formatBDT } from "@/data/policyMeta";
 import { formatDisplayDate } from "@/lib/ageHelper";
 
 const MODE_LABELS = {
