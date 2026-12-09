@@ -725,7 +725,7 @@ export default function PremiumCalculator() {
                 required
                 className="input input-bordered w-full text-base"
                 min={pensionInputBasis === "monthly" ? 834 : 10000}
-                step={pensionInputBasis === "monthly" ? 100 : 1000}
+                step={1}
                 value={pensionAmount}
                 onChange={(e) => setPensionAmount(e.target.value)}
               />
