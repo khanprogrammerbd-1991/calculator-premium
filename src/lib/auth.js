@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { ObjectId } from "mongodb";
 import { db } from "@/lib/db";
@@ -76,6 +76,26 @@ export const auth = betterAuth({
         input: true,
       },
     },
+  },
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-up/email") {
+        const rawEmail = String(ctx.body?.email || "").trim().toLowerCase();
+        if (rawEmail) {
+          const escaped = rawEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const existingUser = await db.collection("user").findOne({
+            email: { $regex: `^${escaped}$`, $options: "i" },
+          });
+
+          if (existingUser) {
+            throw new APIError("UNPROCESSABLE_ENTITY", {
+              message:
+                "এই ইমেইলটি আগে থেকেই নিবন্ধিত আছে। অনুগ্রহ করে লগইন করুন।",
+            });
+          }
+        }
+      }
+    }),
   },
   databaseHooks: {
     user: {

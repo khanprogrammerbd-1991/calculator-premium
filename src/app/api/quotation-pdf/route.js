@@ -10,6 +10,27 @@ const CHROMIUM_PACK_URL =
     ? "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.arm64.tar"
     : "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.x64.tar";
 
+// Simple in-memory per-IP throttle (max 15 PDFs per minute per IP)
+const pdfRateMap = new Map();
+
+function isRateLimited(ip) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const recent = (pdfRateMap.get(ip) || []).filter((t) => now - t < windowMs);
+  if (recent.length >= 15) return true;
+  recent.push(now);
+  pdfRateMap.set(ip, recent);
+  return false;
+}
+
+function sanitizeQuotationHtml(rawHtml) {
+  return rawHtml
+    .replace(/<(script|iframe|object|embed|form|meta|link|base)[\s\S]*?>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|iframe|object|embed|form|meta|link|base)[^>]*\/?>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*["']\s*(javascript:|data:|file:)[^"']*["']/gi, "");
+}
+
 function findLocalBrowserPath() {
   if (process.env.CHROME_EXECUTABLE_PATH) {
     return process.env.CHROME_EXECUTABLE_PATH;
@@ -41,17 +62,32 @@ function findLocalBrowserPath() {
 export async function POST(request) {
   let browser;
   try {
+    const forwardedFor = request.headers.get("x-forwarded-for") || "";
+    const clientIp = forwardedFor.split(",")[0].trim() || "unknown";
+    if (isRateLimited(clientIp)) {
+      return NextResponse.json(
+        { error: "অনেক বেশি PDF অনুরোধ করা হয়েছে। ১ মিনিট পর আবার চেষ্টা করুন।" },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
-    const html = typeof body?.html === "string" ? body.html : "";
+    const rawHtml = typeof body?.html === "string" ? body.html : "";
     const rawFilename =
       typeof body?.filename === "string" ? body.filename : "JBC-Quotation.pdf";
 
-    if (!html || html.length > 250000) {
+    if (
+      !rawHtml ||
+      rawHtml.length > 150000 ||
+      !rawHtml.includes('id="printable-quotation"')
+    ) {
       return NextResponse.json(
         { error: "Invalid quotation content." },
         { status: 400 }
       );
     }
+
+    const cleanHtml = sanitizeQuotationHtml(rawHtml);
 
     const safeFilename =
       rawFilename
@@ -85,6 +121,22 @@ export async function POST(request) {
 
     const page = await browser.newPage();
 
+    // Block all outbound network requests except Google Fonts (prevents SSRF)
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const url = req.url();
+      if (
+        url.startsWith("data:") ||
+        url.startsWith("about:") ||
+        url.startsWith("https://fonts.googleapis.com/") ||
+        url.startsWith("https://fonts.gstatic.com/")
+      ) {
+        req.continue();
+      } else {
+        req.abort();
+      }
+    });
+
     const documentHtml = `<!DOCTYPE html>
 <html lang="bn">
 <head>
@@ -116,7 +168,7 @@ export async function POST(request) {
   </style>
 </head>
 <body>
-  ${html}
+  ${cleanHtml}
 </body>
 </html>`;
 
