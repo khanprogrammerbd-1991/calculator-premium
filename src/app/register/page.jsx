@@ -10,8 +10,11 @@ function RegisterForm() {
   const isGuestLimitRedirect = searchParams.get("reason") === "guest_limit";
 
   const [name, setName] = useState("");
+  const [designation, setDesignation] = useState("");
+  const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -21,10 +24,17 @@ function RegisterForm() {
     setError("");
 
     const cleanName = name.trim();
+    const cleanDesignation = designation.trim().slice(0, 80);
+    const cleanMobile = mobile.replace(/[\s-]+/g, "").trim();
     const cleanEmail = email.trim().toLowerCase();
 
-    if (!cleanName || !cleanEmail || !password) {
-      setError("নাম, ইমেইল এবং পাসওয়ার্ড অবশ্যই দিতে হবে।");
+    if (!cleanName || !cleanMobile || !cleanEmail || !password) {
+      setError("নাম, মোবাইল নম্বর, ইমেইল এবং পাসওয়ার্ড অবশ্যই দিতে হবে।");
+      return;
+    }
+
+    if (!/^(?:\+?88)?01[3-9]\d{8}$/.test(cleanMobile)) {
+      setError("সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।");
       return;
     }
 
@@ -37,6 +47,8 @@ function RegisterForm() {
     try {
       const { error: signUpError } = await authClient.signUp.email({
         name: cleanName,
+        designation: cleanDesignation,
+        mobile: cleanMobile,
         email: cleanEmail,
         password,
       });
@@ -51,8 +63,11 @@ function RegisterForm() {
 
       setSuccess(true);
       setName("");
+      setDesignation("");
+      setMobile("");
       setEmail("");
       setPassword("");
+      setShowPassword(false);
     } catch {
       setError("সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।");
     } finally {
@@ -68,7 +83,7 @@ function RegisterForm() {
             নতুন একাউন্ট তৈরি করুন (Sign Up)
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            নাম, ইমেইল ও পাসওয়ার্ড দিয়ে রেজিস্ট্রেশন করুন
+            প্রয়োজনীয় তথ্য দিয়ে রেজিস্ট্রেশন করুন
           </p>
         </div>
 
@@ -106,7 +121,7 @@ function RegisterForm() {
                 htmlFor="name"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                পূর্ণ নাম (Full Name)
+                পূর্ণ নাম (Full Name) <span className="text-red-500">*</span>
               </label>
               <input
                 id="name"
@@ -123,10 +138,55 @@ function RegisterForm() {
 
             <div>
               <label
+                htmlFor="designation"
+                className="block text-sm font-medium text-slate-700 mb-1"
+              >
+                পদবী / ডেজিগনেশন (Designation — ঐচ্ছিক)
+              </label>
+              <input
+                id="designation"
+                type="text"
+                maxLength={80}
+                autoComplete="organization-title"
+                placeholder="যেমন: Unit Manager / Financial Associate"
+                className="input input-bordered w-full text-base"
+                value={designation}
+                onChange={(e) => setDesignation(e.target.value)}
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                কোটেশন PDF-এর নিচে যোগাযোগের তথ্যে দেখানোর জন্য (খালি রাখতে
+                পারেন)।
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="mobile"
+                className="block text-sm font-medium text-slate-700 mb-1"
+              >
+                মোবাইল নম্বর (Mobile Number){" "}
+                <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="mobile"
+                type="tel"
+                inputMode="tel"
+                required
+                maxLength={15}
+                autoComplete="tel"
+                placeholder="যেমন: 017XXXXXXXX"
+                className="input input-bordered w-full text-base"
+                value={mobile}
+                onChange={(e) => setMobile(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label
                 htmlFor="email"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                ইমেইল (Email)
+                ইমেইল (Email) <span className="text-red-500">*</span>
               </label>
               <input
                 id="email"
@@ -145,19 +205,71 @@ function RegisterForm() {
                 htmlFor="password"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                পাসওয়ার্ড (Password — কমপক্ষে ৮ অক্ষর)
+                পাসওয়ার্ড (Password — কমপক্ষে ৮ অক্ষর){" "}
+                <span className="text-red-500">*</span>
               </label>
-              <input
-                id="password"
-                type="password"
-                required
-                minLength={8}
-                autoComplete="new-password"
-                placeholder="••••••••"
-                className="input input-bordered w-full text-base"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="••••••••"
+                  className="input input-bordered w-full pr-12 text-base"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword
+                      ? "পাসওয়ার্ড লুকান (Hide password)"
+                      : "পাসওয়ার্ড দেখুন (Show password)"
+                  }
+                  title={
+                    showPassword
+                      ? "পাসওয়ার্ড লুকান (Hide password)"
+                      : "পাসওয়ার্ড দেখুন (Show password)"
+                  }
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700 focus:outline-none"
+                >
+                  {showPassword ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-5 h-5"
+                      aria-hidden="true"
+                    >
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                      <path d="m1 1 22 22" />
+                      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-5 h-5"
+                      aria-hidden="true"
+                    >
+                      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                </button>
+              </div>
             </div>
 
             <button

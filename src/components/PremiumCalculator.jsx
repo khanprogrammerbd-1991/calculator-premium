@@ -19,6 +19,13 @@ import QuotationReceipt from "@/components/QuotationReceipt";
 
 const GUEST_LIMIT = 5;
 
+function normalizeDigits(raw) {
+  const bn = "০১২৩৪৫৬৭৮৯";
+  return String(raw ?? "")
+    .replace(/[০-৯]/g, (ch) => String(bn.indexOf(ch)))
+    .replace(/[^\d]/g, "");
+}
+
 export default function PremiumCalculator() {
   const router = useRouter();
   const { data: session, isPending } = useSession();
@@ -33,8 +40,8 @@ export default function PremiumCalculator() {
   const [parentAge, setParentAge] = useState(30);
   const [pensionAge, setPensionAge] = useState(60);
   const [term, setTerm] = useState(12);
-  const [sumAssured, setSumAssured] = useState(500000);
-  const [pensionAmount, setPensionAmount] = useState(50000);
+  const [sumAssured, setSumAssured] = useState("500000");
+  const [pensionAmount, setPensionAmount] = useState("5000");
   const [pensionInputBasis, setPensionInputBasis] = useState("monthly");
   const [gender, setGender] = useState("");
   const [educated, setEducated] = useState("");
@@ -175,8 +182,8 @@ export default function PremiumCalculator() {
       parentAge: effectiveParentAge,
       pensionAge: effectivePensionAge,
       term: effectiveTerm,
-      sumAssured,
-      pensionAmount,
+      sumAssured: Number(sumAssured) || 0,
+      pensionAmount: Number(pensionAmount) || 0,
       pensionInputBasis,
       gender,
       educated,
@@ -266,6 +273,32 @@ export default function PremiumCalculator() {
       }
     }
 
+    if (isTable13) {
+      const minPension = pensionInputBasis === "monthly" ? 834 : 10000;
+      if (!currentInputs.pensionAmount || currentInputs.pensionAmount < minPension) {
+        setCalculatedSnapshot({
+          inputs: currentInputs,
+          result: {
+            error:
+              pensionInputBasis === "monthly"
+                ? "মাসিক পেনশন কমপক্ষে ৮৩৪ টাকা লিখুন।"
+                : "বার্ষিক পেনশন কমপক্ষে ১০,০০০ টাকা লিখুন।",
+          },
+          benefits: benefitsMap[tableType] || benefitsMap.table_03,
+        });
+        return;
+      }
+    } else if (!currentInputs.sumAssured || currentInputs.sumAssured < cfg.minSA) {
+      setCalculatedSnapshot({
+        inputs: currentInputs,
+        result: {
+          error: `বীমার মূল পরিমাণ কমপক্ষে ${formatBDT(cfg.minSA, 0)} লিখুন।`,
+        },
+        benefits: benefitsMap[tableType] || benefitsMap.table_03,
+      });
+      return;
+    }
+
     setIsCalculating(true);
     try {
       const response = await fetch("/api/calculate", {
@@ -334,7 +367,7 @@ export default function PremiumCalculator() {
       }
     }
     if (nextTable !== "table_13" && Number(sumAssured) < nextCfg.minSA) {
-      setSumAssured(nextCfg.minSA);
+      setSumAssured(String(nextCfg.minSA));
     }
   }
 
@@ -344,7 +377,9 @@ export default function PremiumCalculator() {
     setPensionInputBasis(basis);
     if (!Number.isNaN(val) && val > 0) {
       setPensionAmount(
-        basis === "monthly" ? Math.round(val / 12) : Math.round(val * 12)
+        String(
+          basis === "monthly" ? Math.round(val / 12) : Math.round(val * 12)
+        )
       );
     }
   }
@@ -721,13 +756,17 @@ export default function PremiumCalculator() {
               </div>
               <input
                 id="pensionAmount"
-                type="number"
+                type="text"
+                inputMode="numeric"
                 required
+                placeholder={
+                  pensionInputBasis === "monthly" ? "যেমন: 5000" : "যেমন: 60000"
+                }
                 className="input input-bordered w-full text-base"
-                min={pensionInputBasis === "monthly" ? 834 : 10000}
-                step={1}
                 value={pensionAmount}
-                onChange={(e) => setPensionAmount(e.target.value)}
+                onChange={(e) =>
+                  setPensionAmount(normalizeDigits(e.target.value))
+                }
               />
               <p className="text-xs text-gray-500 mt-1">
                 সর্বনিম্ন বার্ষিক পেনশন ১০,০০০ টাকা (মাসিক ≈ ৮৩৪ টাকা)
@@ -743,13 +782,13 @@ export default function PremiumCalculator() {
               </label>
               <input
                 id="sumAssured"
-                type="number"
+                type="text"
+                inputMode="numeric"
                 required
+                placeholder={`সর্বনিম্ন ${cfg.minSA}`}
                 className="input input-bordered w-full text-base"
-                min={cfg.minSA}
-                step={1}
                 value={sumAssured}
-                onChange={(e) => setSumAssured(e.target.value)}
+                onChange={(e) => setSumAssured(normalizeDigits(e.target.value))}
               />
               <p className="text-xs text-gray-500 mt-1">{cfg.saHelper}</p>
             </div>
@@ -1163,7 +1202,7 @@ export default function PremiumCalculator() {
           </div>
 
           <p className="text-[11px] text-slate-400 text-center">
-            * বোনাসের হিসাব ১৭/০৯/২০২৬ তারিখের অন্তর্বর্তীকালীন বোনাস আদেশ
+            - বোনাসের হিসাব ১৭/০৯/২০২৬ তারিখের অন্তর্বর্তীকালীন বোনাস আদেশ
             অনুসারে করা হয়েছে।
           </p>
         </div>

@@ -9,12 +9,14 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@sparticuz/chromium-min": "^158.0.0",
     "better-auth": "^1.7.29",
     "daisyui": "^5.8.3",
     "html2pdf.js": "^0.14.0",
     "mongodb": "^7.10.0",
     "next": "16.5.0",
     "nodemon": "^3.1.14",
+    "puppeteer-core": "^25.19.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

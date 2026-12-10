@@ -64,15 +64,42 @@ export const auth = betterAuth({
         defaultValue: false,
         input: false,
       },
+      mobile: {
+        type: "string",
+        required: true,
+        input: true,
+      },
+      designation: {
+        type: "string",
+        required: false,
+        defaultValue: "",
+        input: true,
+      },
     },
   },
   databaseHooks: {
     user: {
       create: {
         before: async (user) => {
+          const cleanMobile = String(user.mobile || "")
+            .replace(/[\s-]+/g, "")
+            .trim();
+          const cleanDesignation = String(user.designation || "")
+            .trim()
+            .slice(0, 80);
+
+          if (!/^(?:\+?88)?01[3-9]\d{8}$/.test(cleanMobile)) {
+            throw new APIError("BAD_REQUEST", {
+              message:
+                "সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।",
+            });
+          }
+
           return {
             data: {
               ...user,
+              mobile: cleanMobile,
+              designation: cleanDesignation,
               emailVerified: true,
             },
           };

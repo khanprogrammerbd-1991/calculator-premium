@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSession } from "@/lib/auth-client";
 import { formatBDT } from "@/data/policyMeta";
 import { formatDisplayDate } from "@/lib/ageHelper";
 
@@ -11,6 +12,20 @@ const MODE_LABELS = {
   single: "এককালীন (Single Premium - SP)",
 };
 
+const CELL_STYLE = {
+  padding: "8px 10px",
+  border: "1px solid #cbd5e1",
+  verticalAlign: "middle",
+  lineHeight: "1.4",
+};
+
+const LABEL_CELL_STYLE = {
+  ...CELL_STYLE,
+  backgroundColor: "#f8fafc",
+  fontWeight: "600",
+  width: "42%",
+};
+
 export default function QuotationReceipt({
   policyholderName,
   tableLabel,
@@ -19,91 +34,140 @@ export default function QuotationReceipt({
   result,
   benefits,
 }) {
-  const [exporting, setExporting] = useState(false);
+  const { data: session } = useSession();
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState("");
 
   if (!result || result.error) return null;
 
+  const agent = session?.user || null;
   const isTable09 = displayedTable === "table_09";
   const appliedAge = isTable09 ? inputs.parentAge : inputs.age;
-  const todayText = new Date().toLocaleDateString("en-GB");
 
-  function handlePrint() {
-    window.print();
+  function getSafeFilename() {
+    const safeName = policyholderName?.trim()
+      ? policyholderName.trim().replace(/[^\w\u0980-\u09FF-]+/g, "-")
+      : displayedTable.toUpperCase();
+    return `JBC-Quotation-${safeName}.pdf`;
   }
 
-  async function handleExportPdf() {
+  function handleDirectPrint() {
+    const prevTitle = document.title;
+    document.title = getSafeFilename().replace(/\.pdf$/i, "");
+    window.print();
+    setTimeout(() => {
+      document.title = prevTitle;
+    }, 2000);
+  }
+
+  async function handleOneClickPdfDownload() {
     const element = document.getElementById("printable-quotation");
     if (!element) return;
 
-    setExporting(true);
+    setPdfError("");
+    setDownloadingPdf(true);
+
     try {
-      const html2pdf = (await import("html2pdf.js")).default;
+      const filename = getSafeFilename();
+      const response = await fetch("/api/quotation-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          html: element.outerHTML,
+          filename,
+        }),
+      });
 
-      const safeName = policyholderName?.trim()
-        ? policyholderName.trim().replace(/[^\w\u0980-\u09FF-]+/g, "-")
-        : displayedTable.toUpperCase();
+      if (!response.ok) {
+        const errPayload = await response.json().catch(() => ({}));
+        throw new Error(errPayload.error || "PDF ডাউনলোড করা সম্ভব হয়নি।");
+      }
 
-      const options = {
-        margin: [10, 10, 10, 10],
-        filename: `JBC-Quotation-${safeName}.pdf`,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: "#ffffff",
-          onclone: (clonedDoc) => {
-            clonedDoc
-              .querySelectorAll('link[rel="stylesheet"], style')
-              .forEach((node) => node.remove());
-
-            clonedDoc.documentElement.style.cssText =
-              "background:#ffffff;color:#0f172a;margin:0;padding:0;";
-            clonedDoc.body.style.cssText =
-              "background:#ffffff;color:#0f172a;margin:0;padding:0;font-family:sans-serif;";
-          },
-        },
-        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-      };
-
-      await html2pdf().set(options).from(element).save();
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => window.URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      setPdfError(err.message || "PDF তৈরি করতে সমস্যা হয়েছে।");
     } finally {
-      setExporting(false);
+      setDownloadingPdf(false);
     }
   }
 
   return (
     <div className="bg-white rounded-xl shadow-md border border-slate-200 p-4 sm:p-6 space-y-4">
-      {/* Top Action Bar (Hidden when printing) */}
+      {/* Direct Print CSS (No about:blank tab) */}
+      <style>{`
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+          body * {
+            visibility: hidden;
+          }
+          #printable-quotation,
+          #printable-quotation * {
+            visibility: visible;
+          }
+          #printable-quotation {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            border: none !important;
+            border-radius: 0 !important;
+            padding: 0 !important;
+          }
+        }
+      `}</style>
+
+      {/* Top Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3 no-print">
         <div>
           <h3 className="text-base font-bold text-[#1a365d]">
-            প্রিমিয়াম কোটেশন শিট (Print &amp; PDF Quotation)
+            প্রিমিয়াম কোটেশন শিট (Print &amp; 1-Click Editable PDF)
           </h3>
           <p className="text-xs text-slate-500">
-            গ্রাহককে দেওয়ার জন্য প্রিন্ট করুন অথবা PDF ডাউনলোড করুন।
+            সরাসরি প্রিন্ট করুন অথবা এক ক্লিকে এডিটযোগ্য টেক্সট PDF ডাউনলোড
+            করুন।
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={handlePrint}
+            onClick={handleDirectPrint}
+            disabled={downloadingPdf}
             className="btn btn-outline btn-sm"
           >
             প্রিন্ট করুন (Print)
           </button>
           <button
             type="button"
-            onClick={handleExportPdf}
-            disabled={exporting}
+            onClick={handleOneClickPdfDownload}
+            disabled={downloadingPdf}
             className="btn btn-primary btn-sm"
           >
-            {exporting ? "PDF তৈরি হচ্ছে..." : "PDF ডাউনলোড (Export PDF)"}
+            {downloadingPdf
+              ? "PDF ডাউনলোড হচ্ছে..."
+              : "PDF ডাউনলোড (Download PDF)"}
           </button>
         </div>
       </div>
 
-      {/* Printable & Exportable A4 Receipt */}
+      {pdfError && (
+        <div className="bg-red-50 border border-red-300 text-red-700 rounded-lg p-3 text-xs sm:text-sm no-print">
+          {pdfError}
+        </div>
+      )}
+
+      {/* Quotation Sheet Preview */}
       <div
         id="printable-quotation"
         style={{
@@ -115,39 +179,37 @@ export default function QuotationReceipt({
           fontFamily: "sans-serif",
         }}
       >
-        {/* Header */}
+        {/* Centered Bangla-Only Header */}
         <div
           style={{
             borderBottom: "2px solid #1a365d",
             paddingBottom: "10px",
             marginBottom: "14px",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            gap: "12px",
+            textAlign: "center",
           }}
         >
-          <div>
-            <h2
-              style={{
-                fontSize: "19px",
-                fontWeight: "700",
-                color: "#1a365d",
-                margin: 0,
-              }}
-            >
-              জীবন বীমা কর্পোরেশন (Jiban Bima Corporation)
-            </h2>
-            <p style={{ fontSize: "12px", color: "#475569", margin: "2px 0 0" }}>
-              বীমা প্রিমিয়াম হিসাব বিবরণী (Premium Quotation)
-            </p>
-          </div>
-          <div style={{ textAlign: "right", fontSize: "12px", color: "#475569" }}>
-            <div>তারিখ: {todayText}</div>
-            <div style={{ fontWeight: "600", color: "#1a365d" }}>
-              {displayedTable.replace("_", "-").toUpperCase()}
-            </div>
-          </div>
+          <h2
+            style={{
+              fontSize: "21px",
+              fontWeight: "700",
+              color: "#1a365d",
+              margin: 0,
+              lineHeight: "1.35",
+            }}
+          >
+            জীবন বীমা কর্পোরেশন
+          </h2>
+          <p
+            style={{
+              fontSize: "13.5px",
+              color: "#475569",
+              margin: "3px 0 0",
+              fontWeight: "600",
+              lineHeight: "1.35",
+            }}
+          >
+            বীমা প্রিমিয়াম হিসাব বিবরণী
+          </p>
         </div>
 
         {/* Policyholder & Plan Details Table */}
@@ -162,21 +224,12 @@ export default function QuotationReceipt({
           <tbody>
             {policyholderName?.trim() && (
               <tr>
-                <td
-                  style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#f8fafc",
-                    fontWeight: "600",
-                    width: "42%",
-                  }}
-                >
+                <td style={LABEL_CELL_STYLE}>
                   প্রস্তাবকের নাম (Policyholder Name)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     fontWeight: "700",
                     color: "#1a365d",
                   }}
@@ -187,130 +240,60 @@ export default function QuotationReceipt({
             )}
 
             <tr>
-              <td
-                style={{
-                  padding: "7px 10px",
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#f8fafc",
-                  fontWeight: "600",
-                  width: "42%",
-                }}
-              >
-                পলিসি পরিকল্পনা (Policy Plan)
-              </td>
-              <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
-                {tableLabel}
-              </td>
+              <td style={LABEL_CELL_STYLE}>পলিসি পরিকল্পনা (Policy Plan)</td>
+              <td style={CELL_STYLE}>{tableLabel}</td>
             </tr>
 
             {isTable09 && (
               <tr>
-                <td
-                  style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#f8fafc",
-                    fontWeight: "600",
-                  }}
-                >
-                  শিশুর বয়স (Child&apos;s Age)
-                </td>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
-                  {inputs.childAge} বছর
-                </td>
+                <td style={LABEL_CELL_STYLE}>শিশুর বয়স (Child&apos;s Age)</td>
+                <td style={CELL_STYLE}>{inputs.childAge} বছর</td>
               </tr>
             )}
 
             {inputs.ageMode === "dob" && inputs.dob && (
               <tr>
-                <td
-                  style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#f8fafc",
-                    fontWeight: "600",
-                  }}
-                >
+                <td style={LABEL_CELL_STYLE}>
                   {isTable09
                     ? "পিতামাতার জন্মতারিখ (Parent DOB)"
                     : "জন্মতারিখ (Date of Birth)"}
                 </td>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
-                  {formatDisplayDate(inputs.dob)}
-                </td>
+                <td style={CELL_STYLE}>{formatDisplayDate(inputs.dob)}</td>
               </tr>
             )}
 
             <tr>
-              <td
-                style={{
-                  padding: "7px 10px",
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#f8fafc",
-                  fontWeight: "600",
-                }}
-              >
+              <td style={LABEL_CELL_STYLE}>
                 {isTable09
                   ? "পিতামাতার বীমা বয়স (Parent Age)"
                   : "বীমা গ্রহীতার বয়স (Insured Age)"}
               </td>
-              <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
-                {appliedAge} বছর (Years)
-              </td>
+              <td style={CELL_STYLE}>{appliedAge} বছর (Years)</td>
             </tr>
 
             <tr>
-              <td
-                style={{
-                  padding: "7px 10px",
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#f8fafc",
-                  fontWeight: "600",
-                }}
-              >
+              <td style={LABEL_CELL_STYLE}>
                 বীমার মেয়াদ ও কিস্তি (Term &amp; Mode)
               </td>
-              <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+              <td style={CELL_STYLE}>
                 {result.term} বছর — {MODE_LABELS[inputs.mode] || inputs.mode}
               </td>
             </tr>
 
             {result.isPension13 ? (
               <tr>
-                <td
-                  style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#f8fafc",
-                    fontWeight: "600",
-                  }}
-                >
+                <td style={LABEL_CELL_STYLE}>
                   কাঙ্ক্ষিত পেনশন (Target Pension)
                 </td>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   মাসিক {formatBDT(result.monthlyPension, 0)} / বার্ষিক{" "}
                   {formatBDT(result.annualPension, 0)}
                 </td>
               </tr>
             ) : (
               <tr>
-                <td
-                  style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#f8fafc",
-                    fontWeight: "600",
-                  }}
-                >
-                  বীমা অংক (Sum Assured)
-                </td>
-                <td
-                  style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
-                    fontWeight: "600",
-                  }}
-                >
+                <td style={LABEL_CELL_STYLE}>বীমা অংক (Sum Assured)</td>
+                <td style={{ ...CELL_STYLE, fontWeight: "600" }}>
                   {formatBDT(result.sumAssured, 0)}
                 </td>
               </tr>
@@ -329,10 +312,22 @@ export default function QuotationReceipt({
         >
           <thead>
             <tr style={{ backgroundColor: "#1a365d", color: "#ffffff" }}>
-              <th style={{ padding: "8px 10px", textAlign: "left" }}>
+              <th
+                style={{
+                  ...CELL_STYLE,
+                  borderColor: "#1a365d",
+                  textAlign: "left",
+                }}
+              >
                 আর্থিক বিবরণ (Financial Summary)
               </th>
-              <th style={{ padding: "8px 10px", textAlign: "right" }}>
+              <th
+                style={{
+                  ...CELL_STYLE,
+                  borderColor: "#1a365d",
+                  textAlign: "right",
+                }}
+              >
                 পরিমাণ (BDT)
               </th>
             </tr>
@@ -341,8 +336,8 @@ export default function QuotationReceipt({
             <tr style={{ backgroundColor: "#f0fdf4", fontWeight: "700" }}>
               <td
                 style={{
+                  ...CELL_STYLE,
                   padding: "9px 10px",
-                  border: "1px solid #cbd5e1",
                   color: "#166534",
                 }}
               >
@@ -350,8 +345,8 @@ export default function QuotationReceipt({
               </td>
               <td
                 style={{
+                  ...CELL_STYLE,
                   padding: "9px 10px",
-                  border: "1px solid #cbd5e1",
                   textAlign: "right",
                   fontSize: "15px",
                   color: "#166534",
@@ -363,15 +358,39 @@ export default function QuotationReceipt({
 
             {result.isPension13 ? (
               <tr>
-                <td style={{ padding: "8px 10px", border: "1px solid #cbd5e1" }}>
-                  মেয়াদকালীন মৃত্যুতে মোট সুবিধা (১৫ গুণ)
+                <td style={CELL_STYLE}>
+                  <div style={{ fontWeight: "600" }}>
+                    মেয়াদকালীন মৃত্যুতে মোট সুবিধা (১৫ গুণ)
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "11.5px",
+                      color: "#475569",
+                      marginTop: "3px",
+                    }}
+                  >
+                    এককালীন (৫×):{" "}
+                    {formatBDT(
+                      result.annualPension
+                        ? result.annualPension * 5
+                        : Math.round(result.deathTotal / 3),
+                      0
+                    )}{" "}
+                    + ১০ বছর পেনশন (১০×):{" "}
+                    {formatBDT(
+                      result.annualPension
+                        ? result.annualPension * 10
+                        : Math.round((result.deathTotal * 2) / 3),
+                      0
+                    )}
+                  </div>
                 </td>
                 <td
                   style={{
-                    padding: "8px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
-                    fontWeight: "600",
+                    fontWeight: "700",
+                    color: "#1a365d",
                   }}
                 >
                   {formatBDT(result.deathTotal, 0)}
@@ -380,33 +399,20 @@ export default function QuotationReceipt({
             ) : (
               <>
                 <tr>
-                  <td style={{ padding: "8px 10px", border: "1px solid #cbd5e1" }}>
+                  <td style={CELL_STYLE}>
                     সম্ভাব্য অর্জিত বোনাস (Estimated Bonus)
                   </td>
-                  <td
-                    style={{
-                      padding: "8px 10px",
-                      border: "1px solid #cbd5e1",
-                      textAlign: "right",
-                    }}
-                  >
+                  <td style={{ ...CELL_STYLE, textAlign: "right" }}>
                     {formatBDT(result.estimatedBonus, 0)}
                   </td>
                 </tr>
                 <tr style={{ backgroundColor: "#f8fafc", fontWeight: "700" }}>
-                  <td
-                    style={{
-                      padding: "8px 10px",
-                      border: "1px solid #cbd5e1",
-                      color: "#1a365d",
-                    }}
-                  >
+                  <td style={{ ...CELL_STYLE, color: "#1a365d" }}>
                     মেয়াদ শেষে মোট সম্ভাব্য প্রাপ্তি (Maturity Total)
                   </td>
                   <td
                     style={{
-                      padding: "8px 10px",
-                      border: "1px solid #cbd5e1",
+                      ...CELL_STYLE,
                       textAlign: "right",
                       color: "#1a365d",
                     }}
@@ -434,9 +440,8 @@ export default function QuotationReceipt({
                 <th
                   colSpan={2}
                   style={{
-                    padding: "7px 10px",
+                    ...CELL_STYLE,
                     textAlign: "left",
-                    border: "1px solid #cbd5e1",
                   }}
                 >
                   ৩-কিস্তি প্রাপ্য বিবরণ (Table-05 Payout Schedule)
@@ -445,13 +450,12 @@ export default function QuotationReceipt({
             </thead>
             <tbody>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   ১ম কিস্তি ({Math.round(result.term / 3)} বছর পর — ২৫%)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -461,13 +465,12 @@ export default function QuotationReceipt({
                 </td>
               </tr>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   ২য় কিস্তি ({Math.round((result.term * 2) / 3)} বছর পর — ২৫%)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -477,19 +480,12 @@ export default function QuotationReceipt({
                 </td>
               </tr>
               <tr style={{ backgroundColor: "#f8fafc" }}>
-                <td
-                  style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
-                    fontWeight: "600",
-                  }}
-                >
+                <td style={{ ...CELL_STYLE, fontWeight: "600" }}>
                   ৩য় কিস্তি ({result.term} বছর শেষে — ৫০% + বোনাস)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "700",
                     color: "#1a365d",
@@ -517,9 +513,8 @@ export default function QuotationReceipt({
                 <th
                   colSpan={2}
                   style={{
-                    padding: "7px 10px",
+                    ...CELL_STYLE,
                     textAlign: "left",
-                    border: "1px solid #cbd5e1",
                   }}
                 >
                   বহু কিস্তি প্রাপ্য বিবরণ (Table-06 Payout Schedule)
@@ -530,13 +525,12 @@ export default function QuotationReceipt({
               {result.term === 15 ? (
                 <>
                   <tr>
-                    <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                    <td style={CELL_STYLE}>
                       ১ম–৫ম কিস্তি (৪, ৬, ৮, ১০, ১২ বছর — প্রতিটি ১৫%)
                     </td>
                     <td
                       style={{
-                        padding: "7px 10px",
-                        border: "1px solid #cbd5e1",
+                        ...CELL_STYLE,
                         textAlign: "right",
                         fontWeight: "600",
                         color: "#1a365d",
@@ -546,35 +540,30 @@ export default function QuotationReceipt({
                     </td>
                   </tr>
                   <tr style={{ backgroundColor: "#f8fafc" }}>
-                    <td
-                      style={{
-                        padding: "7px 10px",
-                        border: "1px solid #cbd5e1",
-                        fontWeight: "600",
-                      }}
-                    >
+                    <td style={{ ...CELL_STYLE, fontWeight: "600" }}>
                       সর্বশেষ (১৫ বছর শেষে — ২৫% + বোনাস)
                     </td>
                     <td
                       style={{
-                        padding: "7px 10px",
-                        border: "1px solid #cbd5e1",
+                        ...CELL_STYLE,
                         textAlign: "right",
                         fontWeight: "700",
                         color: "#1a365d",
                       }}
                     >
-                      {formatBDT(result.sumAssured * 0.25 + result.estimatedBonus, 0)}
+                      {formatBDT(
+                        result.sumAssured * 0.25 + result.estimatedBonus,
+                        0
+                      )}
                     </td>
                   </tr>
                 </>
               ) : (
                 <tr>
-                  <td
-                    colSpan={2}
-                    style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}
-                  >
-                    প্রথম ৪ বছর পর ১ম কিস্তি এবং এরপর প্রতি ২ বছর অন্তর কিস্তি; {result.term} বছর শেষে অবশিষ্ট অংক + বোনাস ({formatBDT(result.estimatedBonus, 0)})।
+                  <td colSpan={2} style={CELL_STYLE}>
+                    প্রথম ৪ বছর পর ১ম কিস্তি এবং এরপর প্রতি ২ বছর অন্তর কিস্তি;{" "}
+                    {result.term} বছর শেষে অবশিষ্ট অংক + বোনাস (
+                    {formatBDT(result.estimatedBonus, 0)})।
                   </td>
                 </tr>
               )}
@@ -597,9 +586,8 @@ export default function QuotationReceipt({
                 <th
                   colSpan={2}
                   style={{
-                    padding: "7px 10px",
+                    ...CELL_STYLE,
                     textAlign: "left",
-                    border: "1px solid #cbd5e1",
                   }}
                 >
                   শিশু নিরাপত্তা: প্রিমিয়ামদাতার মৃত্যুতে বিশেষ সুবিধা
@@ -608,13 +596,12 @@ export default function QuotationReceipt({
             </thead>
             <tbody>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   বার্ষিক ভাতা (মেয়াদ পর্যন্ত, ১০০/হাজার)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -624,13 +611,10 @@ export default function QuotationReceipt({
                 </td>
               </tr>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
-                  মৃত্যুতে প্রিমিয়াম মওকুফ
-                </td>
+                <td style={CELL_STYLE}>মৃত্যুতে প্রিমিয়াম মওকুফ</td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -658,9 +642,8 @@ export default function QuotationReceipt({
                 <th
                   colSpan={2}
                   style={{
-                    padding: "7px 10px",
+                    ...CELL_STYLE,
                     textAlign: "left",
-                    border: "1px solid #cbd5e1",
                   }}
                 >
                   শিক্ষা বীমা: মরণোত্তর বৃত্তি ও ক্রিটিক্যাল ইলনেস সুবিধা
@@ -669,13 +652,12 @@ export default function QuotationReceipt({
             </thead>
             <tbody>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   মৃত্যুতে তাৎক্ষণিক (৫০% + অর্জিত বোনাস)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -685,13 +667,12 @@ export default function QuotationReceipt({
                 </td>
               </tr>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   ত্রৈমাসিক বৃত্তি (প্রাথমিক / মাধ্যমিক / উচ্চ মাধ্যমিক+)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -703,13 +684,12 @@ export default function QuotationReceipt({
                 </td>
               </tr>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   ৭টি মারাত্মক রোগে চিকিৎসা সুবিধা (৩০%)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -737,9 +717,8 @@ export default function QuotationReceipt({
                 <th
                   colSpan={2}
                   style={{
-                    padding: "7px 10px",
+                    ...CELL_STYLE,
                     textAlign: "left",
-                    border: "1px solid #cbd5e1",
                   }}
                 >
                   গ্যারান্টিকৃত মাসিক পেনশন (বীমা অংক + সম্ভাব্য বোনাসসহ)
@@ -748,13 +727,12 @@ export default function QuotationReceipt({
             </thead>
             <tbody>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   ১০ বছর গ্যারান্টিকৃত (ফ্যাক্টর ৮৭.২৩)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -764,13 +742,12 @@ export default function QuotationReceipt({
                 </td>
               </tr>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   ১৫ বছর গ্যারান্টিকৃত (ফ্যাক্টর ১১৩.১২)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -780,13 +757,12 @@ export default function QuotationReceipt({
                 </td>
               </tr>
               <tr>
-                <td style={{ padding: "7px 10px", border: "1px solid #cbd5e1" }}>
+                <td style={CELL_STYLE}>
                   ২০ বছর গ্যারান্টিকৃত (ফ্যাক্টর ১৩১.৫৮)
                 </td>
                 <td
                   style={{
-                    padding: "7px 10px",
-                    border: "1px solid #cbd5e1",
+                    ...CELL_STYLE,
                     textAlign: "right",
                     fontWeight: "600",
                     color: "#1a365d",
@@ -807,6 +783,7 @@ export default function QuotationReceipt({
             borderRadius: "6px",
             padding: "10px 14px",
             fontSize: "12px",
+            lineHeight: "1.6",
           }}
         >
           <div
@@ -818,12 +795,55 @@ export default function QuotationReceipt({
           >
             পলিসির মূল সুবিধাসমূহ (Key Policy Benefits):
           </div>
-          <ul style={{ margin: 0, paddingLeft: "18px", lineHeight: "1.6" }}>
+          <ul style={{ margin: 0, paddingLeft: "18px" }}>
             {benefits.map((b, i) => (
               <li key={i}>{b}</li>
             ))}
           </ul>
         </div>
+
+        {/* Member Contact Details (Shown for All Logged-in Members & Admins) */}
+        {agent && (agent.name || agent.mobile) && (
+          <div
+            style={{
+              marginTop: "12px",
+              border: "1px solid #cbd5e1",
+              backgroundColor: "#f0f9ff",
+              borderRadius: "6px",
+              padding: "10px 14px",
+              fontSize: "12.5px",
+              lineHeight: "1.5",
+              color: "#0f172a",
+            }}
+          >
+            <div
+              style={{
+                fontWeight: "700",
+                color: "#1a365d",
+                marginBottom: "3px",
+                fontSize: "13px",
+              }}
+            >
+              বিস্তারিত জানতে যোগাযোগ করুন:
+            </div>
+            {agent.name && (
+              <div style={{ fontWeight: "600", color: "#0f172a" }}>
+                {agent.name}
+              </div>
+            )}
+            {agent.designation?.trim() && (
+              <div style={{ color: "#334155" }}>{agent.designation.trim()}</div>
+            )}
+            <div style={{ color: "#334155", fontWeight: "500" }}>
+              Jiban Bima Corporation
+            </div>
+            {agent.mobile?.trim() && (
+              <div style={{ fontWeight: "600", color: "#1a365d" }}>
+                Mobile: {agent.mobile.trim()}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Footer */}
         <div
@@ -833,12 +853,15 @@ export default function QuotationReceipt({
             borderTop: "1px dashed #cbd5e1",
             display: "flex",
             justifyContent: "space-between",
+            alignItems: "center",
             fontSize: "11px",
             color: "#64748b",
+            lineHeight: "1.4",
           }}
         >
           <span>
-            - জেবিসি অফিসিয়াল রেট চার্ট ও ১৭/০৯/২০২৬ তারিখের বোনাস আদেশ অনুসারে প্রস্তুত।
+            - জেবিসি অফিসিয়াল রেট চার্ট ও ১৭/০৯/২০২৬ তারিখের বোনাস আদেশ অনুসারে
+            প্রস্তুত।
           </span>
           <span style={{ fontWeight: "600", color: "#1a365d" }}>
             Developed By A K KHAN
