@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useSession } from "@/lib/auth-client";
 import { formatBDT } from "@/data/policyMeta";
 import { formatDisplayDate } from "@/lib/ageHelper";
@@ -34,13 +35,14 @@ export default function QuotationReceipt({
   result,
   benefits,
 }) {
-  const { data: session } = useSession();
+  const { data: session, isPending } = useSession();
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState("");
 
   if (!result || result.error) return null;
 
   const agent = session?.user || null;
+  const isLoggedIn = Boolean(agent);
   const isTable09 = displayedTable === "table_09";
   const appliedAge = isTable09 ? inputs.parentAge : inputs.age;
 
@@ -52,6 +54,7 @@ export default function QuotationReceipt({
   }
 
   function handleDirectPrint() {
+    if (!isLoggedIn) return;
     const prevTitle = document.title;
     document.title = getSafeFilename().replace(/\.pdf$/i, "");
     window.print();
@@ -61,6 +64,7 @@ export default function QuotationReceipt({
   }
 
   async function handleOneClickPdfDownload() {
+    if (!isLoggedIn) return;
     const element = document.getElementById("printable-quotation");
     if (!element) return;
 
@@ -72,10 +76,7 @@ export default function QuotationReceipt({
       const response = await fetch("/api/quotation-pdf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          html: element.outerHTML,
-          filename,
-        }),
+        body: JSON.stringify({ html: element.outerHTML, filename }),
       });
 
       if (!response.ok) {
@@ -101,64 +102,80 @@ export default function QuotationReceipt({
 
   return (
     <div className="bg-white rounded-xl shadow-md border border-slate-200 p-4 sm:p-6 space-y-4">
-      {/* Direct Print CSS (No about:blank tab) */}
       <style>{`
         @media print {
-          @page {
-            size: A4 portrait;
-            margin: 10mm;
-          }
-          body * {
-            visibility: hidden;
-          }
-          #printable-quotation,
-          #printable-quotation * {
-            visibility: visible;
-          }
+          @page { size: A4 portrait; margin: 10mm; }
+          body * { visibility: hidden; }
+          ${
+            isLoggedIn
+              ? `
+          #printable-quotation, #printable-quotation * { visibility: visible; }
           #printable-quotation {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
-            border: none !important;
-            border-radius: 0 !important;
-            padding: 0 !important;
+            position: absolute; left: 0; top: 0; width: 100%;
+            border: none !important; border-radius: 0 !important; padding: 0 !important;
+          }`
+              : `
+          #guest-print-blocked, #guest-print-blocked * { visibility: visible; }
+          #guest-print-blocked {
+            position: absolute; left: 0; top: 20mm; width: 100%;
+            text-align: center; font-size: 16px;
+          }`
           }
         }
       `}</style>
 
+      {!isLoggedIn && (
+        <div id="guest-print-blocked" className="hidden">
+          গেস্ট মোডে কোটেশন প্রিন্ট বা PDF ডাউনলোড অনুমোদিত নয়। অনুগ্রহ করে লগইন
+          করুন।
+        </div>
+      )}
+
       {/* Top Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3 no-print">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3 no-print">
         <div>
           <h3 className="text-base font-bold text-[#1a365d]">
-            প্রিমিয়াম কোটেশন শিট (Print &amp; 1-Click Editable PDF)
+            প্রিমিয়াম কোটেশন শিট (Quotation Preview)
           </h3>
           <p className="text-xs text-slate-500">
-            সরাসরি প্রিন্ট করুন অথবা এক ক্লিকে এডিটযোগ্য টেক্সট PDF ডাউনলোড
-            করুন।
+            {isLoggedIn
+              ? "সরাসরি প্রিন্ট করুন অথবা এক ক্লিকে এডিটযোগ্য টেক্সট PDF ডাউনলোড করুন।"
+              : "কোটেশন প্রিন্ট ও PDF ডাউনলোড করতে Pro বা Premium একাউন্টে লগইন করুন।"}
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleDirectPrint}
-            disabled={downloadingPdf}
-            className="btn btn-outline btn-sm"
-          >
-            প্রিন্ট করুন (Print)
-          </button>
-          <button
-            type="button"
-            onClick={handleOneClickPdfDownload}
-            disabled={downloadingPdf}
-            className="btn btn-primary btn-sm"
-          >
-            {downloadingPdf
-              ? "PDF ডাউনলোড হচ্ছে..."
-              : "PDF ডাউনলোড (Download PDF)"}
-          </button>
-        </div>
+        {!isPending &&
+          (isLoggedIn ? (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleDirectPrint}
+                disabled={downloadingPdf}
+                className="btn btn-outline btn-sm"
+              >
+                প্রিন্ট করুন (Print)
+              </button>
+              <button
+                type="button"
+                onClick={handleOneClickPdfDownload}
+                disabled={downloadingPdf}
+                className="btn btn-primary btn-sm"
+              >
+                {downloadingPdf
+                  ? "PDF ডাউনলোড হচ্ছে..."
+                  : "PDF ডাউনলোড (Download PDF)"}
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/login" className="btn btn-primary btn-sm">
+                লগইন করুন (Login)
+              </Link>
+              <Link href="/register" className="btn btn-outline btn-sm">
+                রেজিস্টার (Sign Up)
+              </Link>
+            </div>
+          ))}
       </div>
 
       {pdfError && (
@@ -179,7 +196,6 @@ export default function QuotationReceipt({
           fontFamily: "sans-serif",
         }}
       >
-        {/* Centered Bangla-Only Header */}
         <div
           style={{
             borderBottom: "2px solid #1a365d",
@@ -212,7 +228,6 @@ export default function QuotationReceipt({
           </p>
         </div>
 
-        {/* Policyholder & Plan Details Table */}
         <table
           style={{
             width: "100%",
@@ -238,19 +253,16 @@ export default function QuotationReceipt({
                 </td>
               </tr>
             )}
-
             <tr>
               <td style={LABEL_CELL_STYLE}>পলিসি পরিকল্পনা (Policy Plan)</td>
               <td style={CELL_STYLE}>{tableLabel}</td>
             </tr>
-
             {isTable09 && (
               <tr>
                 <td style={LABEL_CELL_STYLE}>শিশুর বয়স (Child&apos;s Age)</td>
                 <td style={CELL_STYLE}>{inputs.childAge} বছর</td>
               </tr>
             )}
-
             {inputs.ageMode === "dob" && inputs.dob && (
               <tr>
                 <td style={LABEL_CELL_STYLE}>
@@ -261,7 +273,6 @@ export default function QuotationReceipt({
                 <td style={CELL_STYLE}>{formatDisplayDate(inputs.dob)}</td>
               </tr>
             )}
-
             <tr>
               <td style={LABEL_CELL_STYLE}>
                 {isTable09
@@ -270,7 +281,6 @@ export default function QuotationReceipt({
               </td>
               <td style={CELL_STYLE}>{appliedAge} বছর (Years)</td>
             </tr>
-
             <tr>
               <td style={LABEL_CELL_STYLE}>
                 বীমার মেয়াদ ও কিস্তি (Term &amp; Mode)
@@ -279,7 +289,6 @@ export default function QuotationReceipt({
                 {result.term} বছর — {MODE_LABELS[inputs.mode] || inputs.mode}
               </td>
             </tr>
-
             {result.isPension13 ? (
               <tr>
                 <td style={LABEL_CELL_STYLE}>
@@ -301,7 +310,6 @@ export default function QuotationReceipt({
           </tbody>
         </table>
 
-        {/* Payable Premium & Maturity Summary */}
         <table
           style={{
             width: "100%",
@@ -425,7 +433,6 @@ export default function QuotationReceipt({
           </tbody>
         </table>
 
-        {/* Table-05: 3-Installment Payout Schedule */}
         {displayedTable === "table_05" && (
           <table
             style={{
@@ -437,13 +444,7 @@ export default function QuotationReceipt({
           >
             <thead>
               <tr style={{ backgroundColor: "#fef3c7", color: "#92400e" }}>
-                <th
-                  colSpan={2}
-                  style={{
-                    ...CELL_STYLE,
-                    textAlign: "left",
-                  }}
-                >
+                <th colSpan={2} style={{ ...CELL_STYLE, textAlign: "left" }}>
                   ৩-কিস্তি প্রাপ্য বিবরণ (Table-05 Payout Schedule)
                 </th>
               </tr>
@@ -498,7 +499,6 @@ export default function QuotationReceipt({
           </table>
         )}
 
-        {/* Table-06: Multi-Installment Payout Schedule */}
         {displayedTable === "table_06" && (
           <table
             style={{
@@ -510,13 +510,7 @@ export default function QuotationReceipt({
           >
             <thead>
               <tr style={{ backgroundColor: "#fef3c7", color: "#92400e" }}>
-                <th
-                  colSpan={2}
-                  style={{
-                    ...CELL_STYLE,
-                    textAlign: "left",
-                  }}
-                >
+                <th colSpan={2} style={{ ...CELL_STYLE, textAlign: "left" }}>
                   বহু কিস্তি প্রাপ্য বিবরণ (Table-06 Payout Schedule)
                 </th>
               </tr>
@@ -571,7 +565,6 @@ export default function QuotationReceipt({
           </table>
         )}
 
-        {/* Table-09: Child Protection Benefits */}
         {displayedTable === "table_09" && (
           <table
             style={{
@@ -583,13 +576,7 @@ export default function QuotationReceipt({
           >
             <thead>
               <tr style={{ backgroundColor: "#fef3c7", color: "#92400e" }}>
-                <th
-                  colSpan={2}
-                  style={{
-                    ...CELL_STYLE,
-                    textAlign: "left",
-                  }}
-                >
+                <th colSpan={2} style={{ ...CELL_STYLE, textAlign: "left" }}>
                   শিশু নিরাপত্তা: প্রিমিয়ামদাতার মৃত্যুতে বিশেষ সুবিধা
                 </th>
               </tr>
@@ -627,7 +614,6 @@ export default function QuotationReceipt({
           </table>
         )}
 
-        {/* Table-15: Education Stipend & Critical Illness */}
         {displayedTable === "table_15" && (
           <table
             style={{
@@ -639,13 +625,7 @@ export default function QuotationReceipt({
           >
             <thead>
               <tr style={{ backgroundColor: "#fef3c7", color: "#92400e" }}>
-                <th
-                  colSpan={2}
-                  style={{
-                    ...CELL_STYLE,
-                    textAlign: "left",
-                  }}
-                >
+                <th colSpan={2} style={{ ...CELL_STYLE, textAlign: "left" }}>
                   শিক্ষা বীমা: মরণোত্তর বৃত্তি ও ক্রিটিক্যাল ইলনেস সুবিধা
                 </th>
               </tr>
@@ -702,7 +682,6 @@ export default function QuotationReceipt({
           </table>
         )}
 
-        {/* Table-60: Guaranteed Monthly Pension Options */}
         {displayedTable === "table_60" && (
           <table
             style={{
@@ -714,13 +693,7 @@ export default function QuotationReceipt({
           >
             <thead>
               <tr style={{ backgroundColor: "#fef3c7", color: "#92400e" }}>
-                <th
-                  colSpan={2}
-                  style={{
-                    ...CELL_STYLE,
-                    textAlign: "left",
-                  }}
-                >
+                <th colSpan={2} style={{ ...CELL_STYLE, textAlign: "left" }}>
                   গ্যারান্টিকৃত মাসিক পেনশন (বীমা অংক + সম্ভাব্য বোনাসসহ)
                 </th>
               </tr>
@@ -775,7 +748,6 @@ export default function QuotationReceipt({
           </table>
         )}
 
-        {/* Policy Benefits List */}
         <div
           style={{
             border: "1px solid #e2e8f0",
@@ -802,7 +774,6 @@ export default function QuotationReceipt({
           </ul>
         </div>
 
-        {/* Member Contact Details (Shown for All Logged-in Members & Admins) */}
         {agent && (agent.name || agent.mobile) && (
           <div
             style={{
@@ -845,7 +816,6 @@ export default function QuotationReceipt({
           </div>
         )}
 
-        {/* Footer */}
         <div
           style={{
             marginTop: "12px",

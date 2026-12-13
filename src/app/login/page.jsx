@@ -1,75 +1,105 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { authClient } from "@/lib/auth-client";
+import { useRouter, useSearchParams } from "next/navigation";
+import { signIn } from "@/lib/auth-client";
 
-function LoginForm() {
+function mapAuthError(rawMessage) {
+  const msg = String(rawMessage || "").trim();
+  if (!msg) return "";
+
+  if (msg.includes("SUBSCRIPTION_EXPIRED")) {
+    return msg;
+  }
+  if (
+    msg.toLowerCase().includes("invalid email or password") ||
+    msg.toLowerCase().includes("invalid credentials")
+  ) {
+    return "ইমেইল অথবা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।";
+  }
+  if (msg.toLowerCase().includes("signup_disabled")) {
+    return "এই Google ইমেইলটি নিবন্ধিত নয়। অনুগ্রহ করে প্রথমে রেজিস্টার করুন এবং অ্যাডমিন অনুমোদনের পর লগইন করুন।";
+  }
+  if (msg.toLowerCase().includes("too many requests")) {
+    return "অনেকবার ভুল চেষ্টা করা হয়েছে। ১ মিনিট পর আবার চেষ্টা করুন।";
+  }
+  return msg;
+}
+
+function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const oauthError = searchParams.get("error");
-
-  const isNotRegistered =
-    oauthError === "signup_disabled" || oauthError === "account_not_linked";
-  const isPendingApproval =
-    oauthError === "FORBIDDEN" ||
-    oauthError === "unable_to_create_session" ||
-    oauthError === "account_pending";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(() => {
+    const queryError =
+      searchParams.get("error_description") || searchParams.get("error");
+    return queryError ? mapAuthError(decodeURIComponent(queryError)) : "";
+  });
 
   async function handleEmailLogin(e) {
     e.preventDefault();
-    setError("");
+    setErrorMsg("");
     setLoading(true);
 
     try {
-      const { error: signInError } = await authClient.signIn.email({
+      const { error } = await signIn.email({
         email: email.trim(),
         password,
+        callbackURL: "/dashboard",
       });
 
-      if (signInError) {
-        setError(
-          signInError.message ||
-            "লগইন ব্যর্থ হয়েছে। ইমেইল ও পাসওয়ার্ড যাচাই করুন।"
+      if (error) {
+        setErrorMsg(
+          mapAuthError(
+            error.message || "লগইন করা সম্ভব হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"
+          )
         );
         return;
       }
 
-      router.push("/calculator");
+      router.push("/dashboard");
       router.refresh();
     } catch {
-      setError("সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।");
+      setErrorMsg("সার্ভারের সাথে সংযোগ স্থাপন করা সম্ভব হয়নি।");
     } finally {
       setLoading(false);
     }
   }
 
   async function handleGoogleLogin() {
-    setError("");
+    setErrorMsg("");
     setGoogleLoading(true);
 
     try {
-      await authClient.signIn.social({
+      const { error } = await signIn.social({
         provider: "google",
-        callbackURL: "/calculator",
+        callbackURL: "/dashboard",
         errorCallbackURL: "/login",
       });
+
+      if (error) {
+        setErrorMsg(mapAuthError(error.message));
+        setGoogleLoading(false);
+      }
     } catch {
-      setError("Google লগইন শুরু করা সম্ভব হয়নি। আবার চেষ্টা করুন।");
+      setErrorMsg("Google লগইন শুরু করতে সমস্যা হয়েছে।");
       setGoogleLoading(false);
     }
   }
 
+  const isSubscriptionExpired =
+    errorMsg.includes("SUBSCRIPTION_EXPIRED") ||
+    errorMsg.includes("সাবস্ক্রিপশন");
+
   return (
-    <div className="max-w-md mx-auto px-4 py-10">
-      <div className="bg-white rounded-xl shadow-lg border border-slate-200 p-6 sm:p-8 space-y-5">
+    <div className="min-h-[calc(100vh-120px)] flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-md bg-white rounded-xl shadow-md border border-slate-200 p-6 sm:p-8 space-y-5">
         <div className="text-center space-y-1">
           <h1 className="text-2xl font-bold text-[#1a365d]">
             লগইন করুন (Sign In)
@@ -79,129 +109,115 @@ function LoginForm() {
           </p>
         </div>
 
-        {isNotRegistered && (
-          <div className="bg-red-50 border border-red-300 text-red-800 rounded-lg p-3.5 text-sm leading-relaxed">
-            <p className="font-bold">এই ইমেইলটি এখনো নিবন্ধিত নয়</p>
-            <p className="mt-1 text-xs sm:text-sm">
-              শুধুমাত্র নিবন্ধিত ও অনুমোদিত ইমেইল দিয়ে Google লগইন করা যাবে।
-              অনুগ্রহ করে প্রথমে{" "}
-              <Link href="/register" className="font-bold underline">
-                রেজিস্টার করুন (Sign Up)
-              </Link>
-              ।
+        {errorMsg && (
+          <div className="bg-red-50 border border-red-300 text-red-700 rounded-lg p-3.5 text-xs sm:text-sm space-y-2">
+            <p className="font-semibold">
+              {errorMsg.replace("SUBSCRIPTION_EXPIRED:", "").trim()}
             </p>
-          </div>
-        )}
-
-        {isPendingApproval && (
-          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg p-3.5 text-sm leading-relaxed">
-            <p className="font-bold">একাউন্টটি অনুমোদনের অপেক্ষায় আছে</p>
-            <p className="mt-1 text-xs sm:text-sm">
-              অ্যাডমিন আপনার একাউন্টটি অনুমোদন করার পর আপনি লগইন করতে পারবেন।
-            </p>
-          </div>
-        )}
-
-        {oauthError && !isNotRegistered && !isPendingApproval && (
-          <div className="bg-red-50 border border-red-300 text-red-700 rounded-lg p-3 text-sm">
-            Google লগইন সম্পন্ন হয়নি ({oauthError})। অনুগ্রহ করে আবার চেষ্টা
-            করুন।
-          </div>
-        )}
-
-        {error && (
-          <div className="bg-red-50 border border-red-300 text-red-700 rounded-lg p-3 text-sm">
-            {error}
+            {isSubscriptionExpired && (
+              <div className="bg-white border border-red-200 rounded p-2.5 text-slate-700 space-y-1">
+                <p className="font-bold text-[#1a365d]">
+                  Pay Subscription (সাবস্ক্রিপশন নবায়ন):
+                </p>
+                <p>
+                  আপনার Pro অথবা Premium সাবস্ক্রিপশন পুনরায় চালু করতে
+                  অ্যাডমিনের সাথে যোগাযোগ করে সাবস্ক্রিপশন ফি পরিশোধ করুন।
+                </p>
+              </div>
+            )}
           </div>
         )}
 
         <form onSubmit={handleEmailLogin} className="space-y-4">
           <div>
-            <label
-              htmlFor="email"
-              className="block text-sm font-medium text-slate-700 mb-1"
-            >
+            <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
               ইমেইল (Email)
             </label>
             <input
-              id="email"
               type="email"
               required
               autoComplete="email"
-              placeholder="you@example.com"
-              className="input input-bordered w-full text-base"
+              placeholder="example@gmail.com"
+              className="input input-bordered w-full text-sm"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-slate-700 mb-1"
-            >
+            <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
               পাসওয়ার্ড (Password)
             </label>
-            <input
-              id="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="••••••••"
-              className="input input-bordered w-full text-base"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                placeholder="••••••••"
+                className="input input-bordered w-full pr-16 text-sm"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500 hover:text-slate-800 px-1.5 py-0.5"
+              >
+                {showPassword ? "লুকান" : "দেখুন"}
+              </button>
+            </div>
           </div>
 
           <button
             type="submit"
             disabled={loading || googleLoading}
-            className="btn btn-primary w-full text-base font-semibold"
+            className="btn btn-primary w-full text-sm font-semibold"
           >
             {loading ? "লগইন হচ্ছে..." : "লগইন করুন (Login)"}
           </button>
         </form>
 
-        <div className="divider text-xs text-slate-400">অথবা (OR)</div>
+        <div className="divider text-xs text-slate-400 my-1">অথবা (OR)</div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <button
             type="button"
             onClick={handleGoogleLogin}
             disabled={loading || googleLoading}
-            className="btn btn-outline w-full text-sm sm:text-base flex items-center justify-center gap-2"
+            className="btn btn-outline w-full text-sm font-medium flex items-center justify-center gap-2"
           >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
               <path
-                fill="#4285F4"
-                d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                fill="#EA4335"
+                d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"
               />
               <path
-                fill="#34A853"
-                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                fill="#4285F4"
+                d="M23.5 12.3c0-.8-.1-1.7-.2-2.5H12v4.8h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"
               />
               <path
                 fill="#FBBC05"
-                d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 10.6 0 12.3s.6 3.3 1.6 5.3l3.7-2.8z"
               />
               <path
-                fill="#EA4335"
-                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                fill="#34A853"
+                d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21 7.4 24 12 24z"
               />
             </svg>
-            {googleLoading ? "Google-এ যাচ্ছে..." : "Google দিয়ে লগইন করুন"}
+            {googleLoading ? "অপেক্ষা করুন..." : "Google দিয়ে লগইন করুন"}
           </button>
+
           <p className="text-[11px] text-center text-slate-500">
-            * শুধুমাত্র পূর্বে নিবন্ধিত ও অনুমোদিত ইমেইল দিয়ে Google লগইন করা যাবে।
+            * শুধুমাত্র পূর্বে নিবন্ধিত ও অনুমোদিত ইমেইল দিয়ে Google লগইন করা
+            যাবে।
           </p>
         </div>
 
-        <p className="text-center text-xs sm:text-sm text-slate-600">
+        <p className="text-center text-xs sm:text-sm text-slate-600 pt-1">
           নতুন ব্যবহারকারী?{" "}
           <Link
             href="/register"
-            className="text-[#1a365d] font-semibold hover:underline"
+            className="text-primary font-semibold hover:underline"
           >
             রেজিস্টার করুন (Sign Up)
           </Link>
@@ -215,12 +231,12 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-md mx-auto px-4 py-10 text-center text-sm text-slate-500">
+        <div className="min-h-[60vh] flex items-center justify-center text-sm text-slate-500">
           লোড হচ্ছে...
         </div>
       }
     >
-      <LoginForm />
+      <LoginFormContent />
     </Suspense>
   );
 }

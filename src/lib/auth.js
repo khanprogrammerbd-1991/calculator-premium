@@ -4,6 +4,23 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { ObjectId } from "mongodb";
 import { db } from "@/lib/db";
 
+export function isPlanExpired(planExpiresAt) {
+  if (!planExpiresAt) return false;
+  const expiry = new Date(planExpiresAt);
+  if (Number.isNaN(expiry.getTime())) return false;
+  return expiry.getTime() < Date.now();
+}
+
+export function resolveUserTier(user) {
+  if (!user) return "guest";
+  if (user.role === "admin") return "premium";
+  if (user.approved !== true) return "guest";
+  if (isPlanExpired(user.planExpiresAt)) return "expired";
+
+  const rawPlan = String(user.plan || "pro").toLowerCase();
+  return rawPlan === "premium" ? "premium" : "pro";
+}
+
 export const auth = betterAuth({
   database: mongodbAdapter(db),
   secret: process.env.BETTER_AUTH_SECRET,
@@ -62,6 +79,17 @@ export const auth = betterAuth({
       approved: {
         type: "boolean",
         defaultValue: false,
+        input: false,
+      },
+      plan: {
+        type: "string",
+        defaultValue: "pro", // "pro" | "premium"
+        input: false,
+      },
+      planExpiresAt: {
+        type: "string",
+        required: false,
+        defaultValue: "",
         input: false,
       },
       mobile: {
@@ -141,6 +169,18 @@ export const auth = betterAuth({
                 "আপনার একাউন্টটি এখনো অ্যাডমিন অনুমোদনের অপেক্ষায় আছে। অনুমোদনের পর লগইন করতে পারবেন।",
             });
           }
+
+          if (user.role !== "admin" && isPlanExpired(user.planExpiresAt)) {
+            await revokeUserSessions(session.userId);
+            throw new APIError("FORBIDDEN", {
+              message:
+                "SUBSCRIPTION_EXPIRED: আপনার সাবস্ক্রিপশনের মেয়াদ শেষ হয়ে গেছে। পুনরায় ব্যবহার করতে অনুগ্রহ করে সাবস্ক্রিপশন পরিশোধ করুন (Pay Subscription)।",
+            });
+          }
+
+          // Enforce 1 active device per user:
+          // Revoke all previous sessions before creating this new login session
+          await revokeUserSessions(session.userId);
 
           return { data: session };
         },

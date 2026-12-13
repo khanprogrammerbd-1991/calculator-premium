@@ -1,7 +1,9 @@
 import fs from "node:fs";
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import puppeteer from "puppeteer-core";
 import chromium from "@sparticuz/chromium-min";
+import { auth, resolveUserTier } from "@/lib/auth";
 
 export const maxDuration = 60;
 
@@ -10,22 +12,12 @@ const CHROMIUM_PACK_URL =
     ? "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.arm64.tar"
     : "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.x64.tar";
 
-// Simple in-memory per-IP throttle (max 15 PDFs per minute per IP)
-const pdfRateMap = new Map();
-
-function isRateLimited(ip) {
-  const now = Date.now();
-  const windowMs = 60_000;
-  const recent = (pdfRateMap.get(ip) || []).filter((t) => now - t < windowMs);
-  if (recent.length >= 15) return true;
-  recent.push(now);
-  pdfRateMap.set(ip, recent);
-  return false;
-}
-
 function sanitizeQuotationHtml(rawHtml) {
   return rawHtml
-    .replace(/<(script|iframe|object|embed|form|meta|link|base)[\s\S]*?>[\s\S]*?<\/\1>/gi, "")
+    .replace(
+      /<(script|iframe|object|embed|form|meta|link|base)[\s\S]*?>[\s\S]*?<\/\1>/gi,
+      ""
+    )
     .replace(/<(script|iframe|object|embed|form|meta|link|base)[^>]*\/?>/gi, "")
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
     .replace(/(href|src)\s*=\s*["']\s*(javascript:|data:|file:)[^"']*["']/gi, "");
@@ -62,12 +54,16 @@ function findLocalBrowserPath() {
 export async function POST(request) {
   let browser;
   try {
-    const forwardedFor = request.headers.get("x-forwarded-for") || "";
-    const clientIp = forwardedFor.split(",")[0].trim() || "unknown";
-    if (isRateLimited(clientIp)) {
+    const session = await auth.api.getSession({ headers: await headers() });
+    const tier = resolveUserTier(session?.user);
+
+    if (tier !== "pro" && tier !== "premium") {
       return NextResponse.json(
-        { error: "অনেক বেশি PDF অনুরোধ করা হয়েছে। ১ মিনিট পর আবার চেষ্টা করুন।" },
-        { status: 429 }
+        {
+          error:
+            "PDF ডাউনলোড করতে সক্রিয় Pro বা Premium একাউন্টে লগইন করুন।",
+        },
+        { status: 401 }
       );
     }
 
@@ -88,7 +84,6 @@ export async function POST(request) {
     }
 
     const cleanHtml = sanitizeQuotationHtml(rawHtml);
-
     const safeFilename =
       rawFilename
         .replace(/[^\w\u0980-\u09FF.-]+/g, "-")
@@ -121,7 +116,6 @@ export async function POST(request) {
 
     const page = await browser.newPage();
 
-    // Block all outbound network requests except Google Fonts (prevents SSRF)
     await page.setRequestInterception(true);
     page.on("request", (req) => {
       const url = req.url();
@@ -143,13 +137,8 @@ export async function POST(request) {
   <meta charset="UTF-8" />
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap');
-    @page {
-      size: A4 portrait;
-      margin: 10mm;
-    }
-    * {
-      box-sizing: border-box;
-    }
+    @page { size: A4 portrait; margin: 10mm; }
+    * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
@@ -167,9 +156,7 @@ export async function POST(request) {
     }
   </style>
 </head>
-<body>
-  ${cleanHtml}
-</body>
+<body>${cleanHtml}</body>
 </html>`;
 
     await page.setContent(documentHtml, { waitUntil: "networkidle0" });
@@ -178,21 +165,14 @@ export async function POST(request) {
     const pdfUint8 = await page.pdf({
       format: "A4",
       printBackground: true,
-      margin: {
-        top: "10mm",
-        right: "10mm",
-        bottom: "10mm",
-        left: "10mm",
-      },
+      margin: { top: "10mm", right: "10mm", bottom: "10mm", left: "10mm" },
     });
-
-    const encodedFilename = encodeURIComponent(safeFilename);
 
     return new Response(Buffer.from(pdfUint8), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="JBC-Quotation.pdf"; filename*=UTF-8''${encodedFilename}`,
+        "Content-Disposition": `attachment; filename="JBC-Quotation.pdf"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`,
         "Cache-Control": "no-store",
       },
     });
@@ -203,8 +183,6 @@ export async function POST(request) {
       { status: 500 }
     );
   } finally {
-    if (browser) {
-      await browser.close();
-    }
+    if (browser) await browser.close();
   }
 }

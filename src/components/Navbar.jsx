@@ -1,38 +1,75 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useSession, signOut } from "@/lib/auth-client";
+import { usePathname, useRouter } from "next/navigation";
+import { signOut, useSession } from "@/lib/auth-client";
 
 export default function Navbar() {
+  const pathname = usePathname();
   const router = useRouter();
   const { data: session, isPending } = useSession();
-  const user = session?.user;
+
+  const user = session?.user || null;
+  const isAdmin = user?.role === "admin";
+
+  // Redirect protected pages immediately if logged out on another device
+  useEffect(() => {
+    if (isPending || user) return;
+    if (pathname.startsWith("/dashboard") || pathname.startsWith("/admin")) {
+      router.replace("/login");
+    }
+  }, [isPending, user, pathname, router]);
 
   async function handleLogout() {
     await signOut();
-    router.push("/");
+    router.push("/login");
     router.refresh();
   }
 
   return (
-    <header className="bg-[#1a365d] text-white shadow-md">
-      <div className="max-w-5xl mx-auto px-3 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-        <Link href="/" className="font-bold text-base sm:text-lg tracking-tight">
+    <header className="bg-[#1a365d] text-white shadow-md sticky top-0 z-40 no-print">
+      <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/"
+          className="text-base sm:text-lg font-bold tracking-tight text-white hover:text-slate-200"
+        >
           JBC Premium Calculator
         </Link>
 
-        <nav aria-label="Primary Navigation" className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-          <Link href="/calculator" className="btn btn-ghost btn-xs sm:btn-sm text-white">
+        <nav className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm">
+          <Link
+            href="/calculator"
+            className={`px-2.5 py-1.5 rounded-md font-medium transition ${
+              pathname === "/calculator"
+                ? "bg-white/20 text-white font-semibold"
+                : "text-slate-200 hover:text-white hover:bg-white/10"
+            }`}
+          >
             ক্যালকুলেটর
           </Link>
 
-          {!isPending && user ? (
+          {!isPending && user && (
             <>
-              {user.role === "admin" && (
+              <Link
+                href="/dashboard"
+                className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                  pathname === "/dashboard"
+                    ? "bg-emerald-500 text-white shadow-sm"
+                    : "bg-emerald-600/90 hover:bg-emerald-500 text-white"
+                }`}
+              >
+                ড্যাশবোর্ড
+              </Link>
+
+              {isAdmin && (
                 <Link
                   href="/admin"
-                  className="btn btn-warning btn-xs sm:btn-sm font-semibold"
+                  className={`px-3 py-1.5 rounded-md font-semibold transition ${
+                    pathname === "/admin"
+                      ? "bg-amber-300 text-slate-900"
+                      : "bg-amber-400 hover:bg-amber-300 text-slate-900"
+                  }`}
                 >
                   Admin Panel
                 </Link>
@@ -40,34 +77,49 @@ export default function Navbar() {
 
               <Link
                 href="/change-password"
-                className="btn btn-ghost btn-xs sm:btn-sm text-blue-100"
+                className={`px-2.5 py-1.5 rounded-md font-medium transition ${
+                  pathname === "/change-password"
+                    ? "bg-white/20 text-white font-semibold"
+                    : "text-slate-200 hover:text-white hover:bg-white/10"
+                }`}
               >
-                পাসওয়ার্ড পরিবর্তন
-                
+                পাসওয়ার্ড পরিবর্তন
               </Link>
 
-              <span className="hidden md:inline-block bg-blue-900/70 border border-blue-700 px-2.5 py-1 rounded-md text-xs">
-                {user.name} ({user.role})
-              </span>
+              <Link
+                href="/dashboard"
+                className="px-3 py-1.5 rounded-md border border-sky-400/70 bg-sky-900/40 text-sky-100 text-xs font-medium hover:bg-sky-800/60"
+                title="এজেন্ট ড্যাশবোর্ডে যান"
+              >
+                {user.name} ({user.role || "member"})
+              </Link>
 
               <button
                 type="button"
                 onClick={handleLogout}
-                className="btn btn-outline btn-xs sm:btn-sm text-white border-white/40 hover:bg-white hover:text-[#1a365d]"
+                className="px-3 py-1.5 rounded-md border border-slate-400/60 hover:bg-white/10 text-white text-xs sm:text-sm font-medium transition"
               >
                 লগআউট
               </button>
             </>
-          ) : !isPending ? (
+          )}
+
+          {!isPending && !user && (
             <>
-              <Link href="/login" className="btn btn-ghost btn-xs sm:btn-sm text-white">
+              <Link
+                href="/login"
+                className="px-2.5 py-1.5 rounded-md text-slate-200 hover:text-white font-medium"
+              >
                 লগইন
               </Link>
-              <Link href="/register" className="btn btn-primary btn-xs sm:btn-sm">
+              <Link
+                href="/register"
+                className="btn btn-primary btn-xs sm:btn-sm text-white font-semibold"
+              >
                 রেজিস্টার
               </Link>
             </>
-          ) : null}
+          )}
         </nav>
       </div>
     </header>

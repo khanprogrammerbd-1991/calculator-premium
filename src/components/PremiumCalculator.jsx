@@ -17,7 +17,7 @@ import {
 import { calculateJbcAge } from "@/lib/ageHelper";
 import QuotationReceipt from "@/components/QuotationReceipt";
 
-const GUEST_LIMIT = 5;
+const GUEST_LIMIT = 2;
 
 function normalizeDigits(raw) {
   const bn = "০১২৩৪৫৬৭৮৯";
@@ -29,6 +29,7 @@ function normalizeDigits(raw) {
 export default function PremiumCalculator() {
   const router = useRouter();
   const { data: session, isPending } = useSession();
+  const agent = session?.user || null;
 
   const [tableType, setTableType] = useState("table_05");
   const [policyholderName, setPolicyholderName] = useState("");
@@ -275,7 +276,10 @@ export default function PremiumCalculator() {
 
     if (isTable13) {
       const minPension = pensionInputBasis === "monthly" ? 834 : 10000;
-      if (!currentInputs.pensionAmount || currentInputs.pensionAmount < minPension) {
+      if (
+        !currentInputs.pensionAmount ||
+        currentInputs.pensionAmount < minPension
+      ) {
         setCalculatedSnapshot({
           inputs: currentInputs,
           result: {
@@ -908,7 +912,7 @@ export default function PremiumCalculator() {
                 </span>{" "}
                 বাটনে ক্লিক করুন
                 {isGuest
-                  ? " (গেস্ট হিসেবে সর্বোচ্চ ৫ বার হিসাব করা যাবে)।"
+                  ? " (গেস্ট হিসেবে সর্বোচ্চ ২ বার হিসাব করা যাবে)।"
                   : "।"}
               </div>
             ) : result.error ? (
@@ -930,7 +934,7 @@ export default function PremiumCalculator() {
                 {isGuest && guestRemaining === 0 && (
                   <div className="bg-amber-500/20 border border-amber-300 text-amber-100 p-3 rounded-lg text-xs flex items-center justify-between gap-2">
                     <span>
-                      এটি আপনার ৫ম (শেষ) ফ্রি হিসাব। পরবর্তী হিসাবের জন্য
+                      এটি আপনার ২য় (শেষ) ফ্রি হিসাব। পরবর্তী হিসাবের জন্য
                       রেজিস্টার করুন।
                     </span>
                     <Link
@@ -1200,6 +1204,29 @@ export default function PremiumCalculator() {
               ))}
             </ul>
           </div>
+
+          {/* Agent Contact Details at Bottom of হিসাবের ফলাফল (Matches PDF) */}
+          {agent && (agent.name || agent.mobile) && (
+            <div className="bg-white/10 border border-[#63b3ed]/40 rounded-lg p-3.5 text-xs sm:text-[13px] leading-relaxed text-slate-100">
+              <div className="font-bold text-[#fbd38d] mb-0.5">
+                বিস্তারিত জানতে যোগাযোগ করুন:
+              </div>
+              {agent.name && (
+                <div className="font-semibold text-white">{agent.name}</div>
+              )}
+              {agent.designation?.trim() && (
+                <div className="text-slate-200">{agent.designation.trim()}</div>
+              )}
+              <div className="text-slate-300 font-medium">
+                Jiban Bima Corporation
+              </div>
+              {agent.mobile?.trim() && (
+                <div className="font-semibold text-[#90cdf4]">
+                  Mobile: {agent.mobile.trim()}
+                </div>
+              )}
+            </div>
+          )}
 
           <p className="text-[11px] text-slate-400 text-center">
             - বোনাসের হিসাব ১৭/০৯/২০২৬ তারিখের অন্তর্বর্তীকালীন বোনাস আদেশ

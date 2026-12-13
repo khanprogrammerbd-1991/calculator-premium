@@ -10,7 +10,7 @@ export default function Footer() {
           <strong className="text-white font-semibold">A K KHAN</strong>
         </span>
         <span className="text-slate-400">|</span>
-        <span className="text-[#90cdf4] font-medium">@Bay Technology</span>
+        <span className="text-[#90cdf4] font-medium">@All rights reserved by Developer</span>
       </div>
     </footer>
   );

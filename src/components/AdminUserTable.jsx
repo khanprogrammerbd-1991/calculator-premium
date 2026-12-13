@@ -1,506 +1,465 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-export default function AdminUserTable({ initialUsers, currentAdminId }) {
-  const [users, setUsers] = useState(initialUsers);
+function toLocalDateTimeInput(isoString) {
+  if (!isoString) return "";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return "";
+  const offsetMs = d.getTimezoneOffset() * 60000;
+  return new Date(d.getTime() - offsetMs).toISOString().slice(0, 16);
+}
+
+export default function AdminUserTable({ initialUsers = null }) {
+  const [users, setUsers] = useState(
+    Array.isArray(initialUsers) ? initialUsers : []
+  );
+  const [loading, setLoading] = useState(!Array.isArray(initialUsers));
+  const [busyId, setBusyId] = useState("");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [busyId, setBusyId] = useState(null);
+  const [tab, setTab] = useState("all"); // "all" | "pending" | "active" | "expired"
   const [feedback, setFeedback] = useState({ type: "", text: "" });
 
-  // Create New User form state
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newEmail, setNewEmail] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [newRole, setNewRole] = useState("member");
-  const [newApproved, setNewApproved] = useState(true);
-  const [creating, setCreating] = useState(false);
+  const reloadUsers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/users");
+      const data = await res.json();
+      if (res.ok) {
+        setUsers(data.users || []);
+      } else {
+        setFeedback({
+          type: "error",
+          text: data.error || "ব্যবহারকারীর তালিকা লোড করা যায়নি।",
+        });
+      }
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const stats = useMemo(() => {
-    const total = users.length;
-    const pending = users.filter((u) => !u.approved).length;
-    const approved = total - pending;
-    return { total, approved, pending };
+  // Fetch on mount only when initialUsers is not provided (no synchronous setState)
+  useEffect(() => {
+    if (Array.isArray(initialUsers)) return;
+
+    let isMounted = true;
+
+    fetch("/api/admin/users")
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (!isMounted) return;
+        if (ok) {
+          setUsers(data.users || []);
+        } else {
+          setFeedback({
+            type: "error",
+            text: data.error || "ব্যবহারকারীর তালিকা লোড করা যায়নি।",
+          });
+        }
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setFeedback({
+          type: "error",
+          text: "সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।",
+        });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [initialUsers]);
+
+  // Auto-hide green success messages after 4 seconds
+  useEffect(() => {
+    if (!feedback.text || feedback.type !== "success") return;
+    const timer = setTimeout(() => {
+      setFeedback({ type: "", text: "" });
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
+  async function updateUser(
+    userId,
+    payload,
+    successText = "আপডেট সম্পন্ন হয়েছে।"
+  ) {
+    if (!userId) {
+      setFeedback({ type: "error", text: "User ID পাওয়া যায়নি।" });
+      return;
+    }
+
+    setBusyId(userId);
+    setFeedback({ type: "", text: "" });
+
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, ...payload }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "আপডেট করা সম্ভব হয়নি।",
+        });
+        return;
+      }
+
+      setFeedback({ type: "success", text: successText });
+      await reloadUsers();
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।",
+      });
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  const counts = useMemo(() => {
+    let pending = 0;
+    let expired = 0;
+    let active = 0;
+
+    for (const u of users) {
+      if (u.role === "admin") {
+        active += 1;
+      } else if (!u.approved) {
+        pending += 1;
+      } else if (u.expired) {
+        expired += 1;
+      } else {
+        active += 1;
+      }
+    }
+
+    return { total: users.length, pending, active, expired };
   }, [users]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return users.filter((u) => {
-      if (statusFilter === "pending" && u.approved) return false;
-      if (statusFilter === "approved" && !u.approved) return false;
+      if (tab === "pending" && (u.role === "admin" || u.approved)) return false;
+      if (tab === "expired" && (u.role === "admin" || !u.expired)) return false;
+      if (
+        tab === "active" &&
+        u.role !== "admin" &&
+        (!u.approved || u.expired)
+      ) {
+        return false;
+      }
+
       if (!q) return true;
       return (
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.role.toLowerCase().includes(q)
+        String(u.name || "").toLowerCase().includes(q) ||
+        String(u.email || "").toLowerCase().includes(q) ||
+        String(u.mobile || "").toLowerCase().includes(q)
       );
     });
-  }, [users, search, statusFilter]);
-
-  async function handleCreateUser(e) {
-    e.preventDefault();
-    setFeedback({ type: "", text: "" });
-
-    if (newPassword.trim().length < 6) {
-      setFeedback({ type: "error", text: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
-      return;
-    }
-
-    setCreating(true);
-
-    const res = await fetch("/api/admin/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newName.trim(),
-        email: newEmail.toLowerCase().trim(),
-        password: newPassword.trim(),
-        role: newRole,
-        approved: newRole === "admin" ? true : newApproved,
-      }),
-    });
-    const data = await res.json();
-    setCreating(false);
-
-    if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "নতুন ব্যবহারকারী তৈরি ব্যর্থ হয়েছে।" });
-      return;
-    }
-
-    setUsers((prev) => [data.user, ...prev]);
-    setNewName("");
-    setNewEmail("");
-    setNewPassword("");
-    setNewRole("member");
-    setNewApproved(true);
-    setShowCreateForm(false);
-    setFeedback({
-      type: "success",
-      text: `${data.user.name} (${data.user.email})-এর একাউন্ট তৈরি করা হয়েছে।`,
-    });
-  }
-
-  async function handleApprovalToggle(user) {
-    const nextApproved = !user.approved;
-    setBusyId(user.id);
-    setFeedback({ type: "", text: "" });
-
-    const res = await fetch("/api/admin/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: user.id, approved: nextApproved }),
-    });
-    const data = await res.json();
-    setBusyId(null);
-
-    if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "অনুমোদন পরিবর্তন ব্যর্থ হয়েছে।" });
-      return;
-    }
-
-    setUsers((prev) =>
-      prev.map((u) => (u.id === user.id ? { ...u, approved: nextApproved } : u))
-    );
-    setFeedback({
-      type: "success",
-      text: nextApproved
-        ? `${user.name}-এর একাউন্ট অনুমোদন (Approved) করা হয়েছে।`
-        : `${user.name}-এর অনুমোদন স্থগিত (Pending) করা হয়েছে।`,
-    });
-  }
-
-  async function handleRoleToggle(user) {
-    const nextRole = user.role === "admin" ? "member" : "admin";
-    setBusyId(user.id);
-    setFeedback({ type: "", text: "" });
-
-    const res = await fetch("/api/admin/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: user.id, role: nextRole }),
-    });
-    const data = await res.json();
-    setBusyId(null);
-
-    if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "রোল পরিবর্তন ব্যর্থ হয়েছে।" });
-      return;
-    }
-
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === user.id
-          ? { ...u, role: nextRole, approved: nextRole === "admin" ? true : u.approved }
-          : u
-      )
-    );
-    setFeedback({
-      type: "success",
-      text: `${user.name} এখন ${nextRole === "admin" ? "Admin" : "Member"} হিসেবে সেট করা হয়েছে।`,
-    });
-  }
-
-  async function handleResetPassword(user) {
-    const tempPassword = window.prompt(
-      `"${user.name}" (${user.email})-এর জন্য নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৬ অক্ষর):`
-    );
-    if (!tempPassword) return;
-
-    if (tempPassword.trim().length < 6) {
-      setFeedback({ type: "error", text: "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" });
-      return;
-    }
-
-    setBusyId(user.id);
-    setFeedback({ type: "", text: "" });
-
-    const res = await fetch("/api/admin/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: user.id, newPassword: tempPassword.trim() }),
-    });
-    const data = await res.json();
-    setBusyId(null);
-
-    if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "পাসওয়ার্ড রিসেট ব্যর্থ হয়েছে।" });
-      return;
-    }
-
-    setFeedback({
-      type: "success",
-      text: `${user.name}-এর পাসওয়ার্ড পরিবর্তন করা হয়েছে। নতুন পাসওয়ার্ডটি সদস্যকে জানিয়ে দিন।`,
-    });
-  }
-
-  async function handleDeleteUser(user) {
-    const confirmed = window.confirm(
-      `আপনি কি নিশ্চিত যে "${user.name}" (${user.email}) একাউন্টটি স্থায়ীভাবে মুছে ফেলতে চান?`
-    );
-    if (!confirmed) return;
-
-    setBusyId(user.id);
-    setFeedback({ type: "", text: "" });
-
-    const res = await fetch("/api/admin/users", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: user.id }),
-    });
-    const data = await res.json();
-    setBusyId(null);
-
-    if (!res.ok) {
-      setFeedback({ type: "error", text: data.error || "একাউন্ট মুছে ফেলতে সমস্যা হয়েছে।" });
-      return;
-    }
-
-    setUsers((prev) => prev.filter((u) => u.id !== user.id));
-    setFeedback({
-      type: "success",
-      text: `${user.name}-এর একাউন্ট মুছে ফেলা হয়েছে।`,
-    });
-  }
+  }, [users, search, tab]);
 
   return (
-    <div className="space-y-6">
-      {/* Summary Stat Cards */}
-      <section aria-label="User Statistics" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-xs font-medium text-slate-500">মোট ব্যবহারকারী (Total Users)</div>
-          <div className="text-3xl font-bold text-[#1a365d] mt-1">{stats.total}</div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-          <div className="text-xs font-medium text-slate-500">অনুমোদিত সদস্য (Approved)</div>
-          <div className="text-3xl font-bold text-emerald-700 mt-1">{stats.approved}</div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-amber-200 p-5 shadow-sm">
-          <div className="text-xs font-medium text-amber-700">অপেক্ষমাণ অনুমোদন (Pending)</div>
-          <div className="text-3xl font-bold text-amber-600 mt-1">{stats.pending}</div>
-        </div>
-      </section>
-
-      {/* Admin Create New User Section */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-bold text-sm sm:text-base text-[#1a365d]">
-              নতুন ব্যবহারকারী যোগ করুন (Create New User)
-            </h2>
-            <p className="text-xs text-slate-500">
-              সরাসরি অ্যাডমিন প্যানেল থেকে নতুন সদস্য বা অ্যাডমিন একাউন্ট তৈরি করুন।
-            </p>
-          </div>
-
+    <div className="space-y-4">
+      {/* Filter & Search Bar */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
-            onClick={() => setShowCreateForm((prev) => !prev)}
-            className={`btn btn-sm ${showCreateForm ? "btn-ghost" : "btn-primary"}`}
+            onClick={() => setTab("all")}
+            className={`btn btn-xs ${
+              tab === "all" ? "btn-primary" : "btn-outline"
+            }`}
           >
-            {showCreateForm ? "বন্ধ করুন (Close)" : "+ নতুন ইউজার তৈরি করুন"}
+            সকল ({counts.total})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("pending")}
+            className={`btn btn-xs ${
+              tab === "pending" ? "btn-warning" : "btn-outline"
+            }`}
+          >
+            অপেক্ষমাণ ({counts.pending})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("active")}
+            className={`btn btn-xs ${
+              tab === "active" ? "btn-success text-white" : "btn-outline"
+            }`}
+          >
+            সক্রিয় ({counts.active})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("expired")}
+            className={`btn btn-xs ${
+              tab === "expired" ? "btn-error text-white" : "btn-outline"
+            }`}
+          >
+            মেয়াদোত্তীর্ণ ({counts.expired})
           </button>
         </div>
 
-        {showCreateForm && (
-          <form
-            onSubmit={handleCreateUser}
-            className="mt-4 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+        <input
+          type="search"
+          placeholder="নাম, ইমেইল বা মোবাইল দিয়ে খুঁজুন..."
+          className="input input-bordered input-sm w-full md:max-w-xs"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
+      {/* Auto-Dismissing Feedback Alert */}
+      {feedback.text && (
+        <div
+          className={`rounded-lg p-3 text-xs sm:text-sm border flex items-center justify-between gap-3 ${
+            feedback.type === "error"
+              ? "bg-red-50 border-red-300 text-red-700"
+              : "bg-emerald-50 border-emerald-300 text-emerald-800"
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback({ type: "", text: "" })}
+            className="text-xs font-bold opacity-70 hover:opacity-100 px-1"
+            aria-label="Close alert"
           >
-            <div>
-              <label className="label text-xs font-semibold text-slate-700">
-                পূর্ণ নাম (Full Name)
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="যেমন: Abdul Karim"
-                className="input input-bordered input-sm w-full text-sm"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="label text-xs font-semibold text-slate-700">
-                ইমেইল (Email)
-              </label>
-              <input
-                type="email"
-                required
-                placeholder="user@example.com"
-                className="input input-bordered input-sm w-full text-sm"
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="label text-xs font-semibold text-slate-700">
-                পাসওয়ার্ড (Password)
-              </label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                placeholder="কমপক্ষে ৬ অক্ষর"
-                className="input input-bordered input-sm w-full text-sm"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="label text-xs font-semibold text-slate-700">
-                রোল (Role)
-              </label>
-              <select
-                className="select select-bordered select-sm w-full text-sm"
-                value={newRole}
-                onChange={(e) => {
-                  const selectedRole = e.target.value;
-                  setNewRole(selectedRole);
-                  if (selectedRole === "admin") {
-                    setNewApproved(true);
-                  }
-                }}
-              >
-                <option value="member">Member (সাধারণ সদস্য)</option>
-                <option value="admin">Admin (অ্যাডমিন)</option>
-              </select>
-            </div>
-
-            <div className="sm:col-span-2 lg:col-span-3 flex items-center gap-2 pt-1">
-              <input
-                id="newApproved"
-                type="checkbox"
-                className="checkbox checkbox-primary checkbox-sm"
-                checked={newRole === "admin" ? true : newApproved}
-                disabled={newRole === "admin"}
-                onChange={(e) => setNewApproved(e.target.checked)}
-              />
-              <label htmlFor="newApproved" className="text-xs text-slate-700 cursor-pointer">
-                সরাসরি অনুমোদিত (Approved) হিসেবে সেট করুন যাতে সাথে সাথে লগইন করতে পারেন
-              </label>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={creating}
-                className="btn btn-success btn-sm text-white w-full sm:w-auto"
-              >
-                {creating ? "তৈরি হচ্ছে..." : "একাউন্ট তৈরি করুন"}
-              </button>
-            </div>
-          </form>
-        )}
-      </section>
-
-      {/* Filter, Search & Users Table Card */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setStatusFilter("all")}
-              className={`btn btn-xs ${statusFilter === "all" ? "btn-primary" : "btn-ghost"}`}
-            >
-              সবগুলো ({stats.total})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("pending")}
-              className={`btn btn-xs ${statusFilter === "pending" ? "btn-warning" : "btn-ghost"}`}
-            >
-              অপেক্ষমাণ ({stats.pending})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("approved")}
-              className={`btn btn-xs ${statusFilter === "approved" ? "btn-success text-white" : "btn-ghost"}`}
-            >
-              অনুমোদিত ({stats.approved})
-            </button>
-          </div>
-
-          <input
-            type="search"
-            placeholder="নাম, ইমেইল বা রোল খুঁজুন..."
-            className="input input-bordered input-sm w-full md:w-64 text-sm"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+            ✕
+          </button>
         </div>
+      )}
 
-        {feedback.text && (
-          <div
-            className={`mx-4 mt-4 alert text-xs ${
-              feedback.type === "error" ? "alert-error" : "alert-success"
-            }`}
-          >
-            {feedback.text}
+      {/* Users Table */}
+      <div className="bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            ব্যবহারকারীর তালিকা লোড হচ্ছে...
           </div>
-        )}
-
-        <div className="overflow-x-auto">
-          <table className="table w-full text-sm">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th>নাম (Name)</th>
-                <th>ইমেইল (Email)</th>
-                <th>অবস্থা (Status)</th>
-                <th>রোল (Role)</th>
-                <th className="text-right">অ্যাকশন (Actions)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredUsers.length === 0 ? (
+        ) : filteredUsers.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            কোনো ব্যবহারকারী পাওয়া যায়নি।
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table table-zebra w-full text-xs sm:text-sm">
+              <thead className="bg-[#1a365d] text-white">
                 <tr>
-                  <td colSpan={5} className="text-center py-8 text-slate-500">
-                    কোনো ব্যবহারকারী পাওয়া যায়নি।
-                  </td>
+                  <th>ব্যবহারকারী ও যোগাযোগ</th>
+                  <th>স্ট্যাটাস</th>
+                  <th>প্ল্যান (Pro / Premium)</th>
+                  <th>মেয়াদ শেষের সময় (Expiry)</th>
+                  <th className="text-right">অ্যাডমিন অ্যাকশন</th>
                 </tr>
-              ) : (
-                filteredUsers.map((user) => {
-                  const isSelf = user.id === currentAdminId;
-                  const isBusy = busyId === user.id;
+              </thead>
+              <tbody>
+                {filteredUsers.map((u) => {
+                  const uid = u._id || u.id;
+                  const isAdmin = u.role === "admin";
+                  const isBusy = busyId === uid;
 
                   return (
-                    <tr key={user.id} className="hover:bg-slate-50">
-                      <td className="font-medium text-slate-800">
-                        {user.name}
-                        {isSelf && (
-                          <span className="ml-2 badge badge-info badge-xs">আপনি (You)</span>
+                    <tr key={uid}>
+                      <td>
+                        <div className="font-bold text-slate-900">
+                          {u.name || "Unnamed"}
+                          {isAdmin && (
+                            <span className="badge badge-neutral badge-xs ml-2">
+                              Admin
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-600">{u.email}</div>
+                        <div className="text-xs text-slate-500">
+                          {u.mobile || "No Mobile"}
+                          {u.designation ? ` • ${u.designation}` : ""}
+                        </div>
+                      </td>
+
+                      <td>
+                        {isAdmin ? (
+                          <span className="badge badge-success badge-sm text-white">
+                            Active Admin
+                          </span>
+                        ) : !u.approved ? (
+                          <span className="badge badge-warning badge-sm">
+                            Pending Approval
+                          </span>
+                        ) : u.expired ? (
+                          <span className="badge badge-error badge-sm text-white">
+                            Expired (Pay Sub)
+                          </span>
+                        ) : (
+                          <span className="badge badge-success badge-sm text-white">
+                            Approved &amp; Active
+                          </span>
                         )}
                       </td>
-                      <td className="text-slate-600">{user.email}</td>
+
                       <td>
-                        <span
-                          className={`badge badge-sm font-semibold ${
-                            user.approved
-                              ? "badge-success text-white"
-                              : "badge-warning"
-                          }`}
-                        >
-                          {user.approved ? "Approved" : "Pending"}
-                        </span>
-                      </td>
-                      <td>
-                        <span
-                          className={`badge badge-sm font-semibold ${
-                            user.role === "admin" ? "badge-neutral" : "badge-ghost"
-                          }`}
-                        >
-                          {user.role}
-                        </span>
-                      </td>
-                      <td className="text-right">
-                        {isSelf ? (
-                          <div className="inline-flex items-center gap-2">
-                            <span className="text-xs text-slate-400">বর্তমান অ্যাডমিন</span>
-                            <Link href="/change-password" className="btn btn-xs btn-outline">
-                              Change Pass
-                            </Link>
-                          </div>
+                        {isAdmin ? (
+                          <span className="text-xs font-semibold text-slate-500">
+                            Full System Access
+                          </span>
                         ) : (
-                          <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleApprovalToggle(user)}
-                              className={`btn btn-xs ${
-                                user.approved ? "btn-outline" : "btn-success text-white"
-                              }`}
-                            >
-                              {isBusy
-                                ? "..."
-                                : user.approved
-                                ? "Unapprove"
-                                : "Approve"}
-                            </button>
+                          <select
+                            disabled={isBusy}
+                            className="select select-bordered select-xs font-semibold"
+                            value={u.plan || "pro"}
+                            onChange={(e) =>
+                              updateUser(
+                                uid,
+                                { plan: e.target.value },
+                                `${u.name}-এর প্ল্যান ${e.target.value.toUpperCase()} করা হয়েছে।`
+                              )
+                            }
+                          >
+                            <option value="pro">Pro (Max 30)</option>
+                            <option value="premium">Premium (Unlimited)</option>
+                          </select>
+                        )}
+                      </td>
 
-                            <button
-                              type="button"
+                      <td>
+                        {isAdmin ? (
+                          <span className="text-xs text-slate-400">Never</span>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <input
+                              type="datetime-local"
                               disabled={isBusy}
-                              onClick={() => handleRoleToggle(user)}
-                              className="btn btn-xs btn-outline btn-primary"
-                            >
-                              {user.role === "admin" ? "Make Member" : "Make Admin"}
-                            </button>
+                              className="input input-bordered input-xs"
+                              value={toLocalDateTimeInput(u.planExpiresAt)}
+                              onChange={(e) =>
+                                updateUser(
+                                  uid,
+                                  {
+                                    planExpiresAt: e.target.value
+                                      ? new Date(e.target.value).toISOString()
+                                      : "",
+                                  },
+                                  `${u.name}-এর মেয়াদ আপডেট হয়েছে।`
+                                )
+                              }
+                            />
+                            <div className="flex flex-wrap gap-1">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  updateUser(
+                                    uid,
+                                    {
+                                      approved: true,
+                                      planExpiresAt: new Date(
+                                        Date.now() + 30 * 24 * 60 * 60 * 1000
+                                      ).toISOString(),
+                                    },
+                                    `${u.name}-কে ৩০ দিনের জন্য সক্রিয় করা হয়েছে।`
+                                  )
+                                }
+                                className="btn btn-xs btn-outline"
+                              >
+                                +30d
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  updateUser(
+                                    uid,
+                                    {
+                                      approved: true,
+                                      planExpiresAt: new Date(
+                                        Date.now() + 365 * 24 * 60 * 60 * 1000
+                                      ).toISOString(),
+                                    },
+                                    `${u.name}-কে ১ বছরের জন্য সক্রিয় করা হয়েছে।`
+                                  )
+                                }
+                                className="btn btn-xs btn-outline"
+                              >
+                                +1yr
+                              </button>
+                              {u.planExpiresAt && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    updateUser(
+                                      uid,
+                                      { planExpiresAt: "" },
+                                      `${u.name}-এর মেয়াদের সীমা সরানো হয়েছে।`
+                                    )
+                                  }
+                                  className="btn btn-xs btn-ghost text-slate-500"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </td>
 
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleResetPassword(user)}
-                              className="btn btn-xs btn-outline"
-                            >
-                              Reset Pass
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleDeleteUser(user)}
-                              className="btn btn-xs btn-error text-white"
-                            >
-                              Delete
-                            </button>
+                      <td className="text-right">
+                        {!isAdmin && (
+                          <div className="flex justify-end gap-1.5">
+                            {!u.approved ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  updateUser(
+                                    uid,
+                                    { approved: true },
+                                    `${u.name}-কে অনুমোদন দেওয়া হয়েছে।`
+                                  )
+                                }
+                                className="btn btn-xs btn-success text-white"
+                              >
+                                Approve
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  updateUser(
+                                    uid,
+                                    { approved: false },
+                                    `${u.name}-এর অ্যাক্সেস স্থগিত করা হয়েছে।`
+                                  )
+                                }
+                                className="btn btn-xs btn-error text-white"
+                              >
+                                Revoke
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

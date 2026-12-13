@@ -141,7 +141,7 @@ function RegisterForm() {
                 htmlFor="designation"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                পদবী / ডেজিগনেশন (Designation — ঐচ্ছিক)
+                পদবী (Designation)
               </label>
               <input
                 id="designation"
