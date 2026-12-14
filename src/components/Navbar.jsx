@@ -8,15 +8,28 @@ import { signOut, useSession } from "@/lib/auth-client";
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { data: session, isPending } = useSession();
+  const { data: session, isPending, refetch } = useSession();
 
   const user = session?.user || null;
   const isAdmin = user?.role === "admin";
 
+  // Periodically re-verify active session so an open tab detects login on another device
+  useEffect(() => {
+    if (!user || typeof refetch !== "function") return;
+    const interval = setInterval(() => {
+      refetch();
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [user, refetch]);
+
   // Redirect protected pages immediately if logged out on another device
   useEffect(() => {
     if (isPending || user) return;
-    if (pathname.startsWith("/dashboard") || pathname.startsWith("/admin")) {
+    if (
+      pathname.startsWith("/dashboard") ||
+      pathname.startsWith("/admin") ||
+      pathname.startsWith("/change-password")
+    ) {
       router.replace("/login");
     }
   }, [isPending, user, pathname, router]);

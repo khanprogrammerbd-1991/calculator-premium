@@ -89,7 +89,7 @@ function RegisterForm() {
 
         {isGuestLimitRedirect && !success && (
           <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg p-3 text-xs sm:text-sm">
-            গেস্ট হিসেবে আপনার ৫টি ফ্রি হিসাব শেষ হয়েছে। আনলিমিটেড হিসাব করতে
+            গেস্ট হিসেবে আপনার  ২ টি ফ্রি হিসাব শেষ হয়েছে। আনলিমিটেড হিসাব করতে
             নিচের ফর্মটি পূরণ করে রেজিস্টার করুন।
           </div>
         )}
@@ -121,7 +121,7 @@ function RegisterForm() {
                 htmlFor="name"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                পূর্ণ নাম (Full Name) <span className="text-red-500">*</span>
+                Full Name <span className="text-red-500">*</span>
               </label>
               <input
                 id="name"
@@ -129,7 +129,7 @@ function RegisterForm() {
                 required
                 maxLength={80}
                 autoComplete="name"
-                placeholder="যেমন: Md. Abdul Karim"
+                placeholder=""
                 className="input input-bordered w-full text-base"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -141,22 +141,19 @@ function RegisterForm() {
                 htmlFor="designation"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                পদবী (Designation)
+                Designation
               </label>
               <input
                 id="designation"
                 type="text"
                 maxLength={80}
                 autoComplete="organization-title"
-                placeholder="যেমন: Unit Manager / Financial Associate"
+                placeholder="Officer/Development Manager"
                 className="input input-bordered w-full text-base"
                 value={designation}
                 onChange={(e) => setDesignation(e.target.value)}
               />
-              <p className="text-[11px] text-slate-500 mt-1">
-                কোটেশন PDF-এর নিচে যোগাযোগের তথ্যে দেখানোর জন্য (খালি রাখতে
-                পারেন)।
-              </p>
+             
             </div>
 
             <div>
@@ -164,7 +161,7 @@ function RegisterForm() {
                 htmlFor="mobile"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                মোবাইল নম্বর (Mobile Number){" "}
+                Mobile Number{" "}
                 <span className="text-red-500">*</span>
               </label>
               <input
@@ -174,7 +171,7 @@ function RegisterForm() {
                 required
                 maxLength={15}
                 autoComplete="tel"
-                placeholder="যেমন: 017XXXXXXXX"
+                placeholder="017XXXXXXXX"
                 className="input input-bordered w-full text-base"
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
@@ -186,7 +183,7 @@ function RegisterForm() {
                 htmlFor="email"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                ইমেইল (Email) <span className="text-red-500">*</span>
+                Email <span className="text-red-500">*</span>
               </label>
               <input
                 id="email"
@@ -205,7 +202,7 @@ function RegisterForm() {
                 htmlFor="password"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                পাসওয়ার্ড (Password — কমপক্ষে ৮ অক্ষর){" "}
+                Password(কমপক্ষে ৮ অক্ষর){" "}
                 <span className="text-red-500">*</span>
               </label>
               <div className="relative">
