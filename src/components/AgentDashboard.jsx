@@ -449,12 +449,12 @@ export default function AgentDashboard({ user }) {
             {/* 4. Mobile (Compulsory) */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                মোবাইল নম্বর (Mobile) <span className="text-red-600">*</span>
+                Mobile Number <span className="text-red-600">*</span>
               </label>
               <input
                 type="tel"
                 required
-                placeholder="যেমন: 017XXXXXXXX"
+                placeholder="e.g., 017XXXXXXXX"
                 className="input input-bordered w-full text-sm"
                 value={form.policyholderMobile}
                 onChange={(e) =>
@@ -492,19 +492,21 @@ export default function AgentDashboard({ user }) {
                 onChange={(e) => setForm({ ...form, table: e.target.value })}
               />
               <datalist id="jbc-tables">
-                <option value="Table-05" />
-                <option value="Table-06" />
-                <option value="Table-09" />
-                <option value="Table-13" />
-                <option value="Table-15" />
-                <option value="Table-60" />
+                <option value="Table-05(তিন কিস্তি বিমা)" />
+                <option value="Table-06( বহু কিস্তি বিমা)" />
+                <option value="Table-09( শিশু নিরাপত্তা বিমা)" />
+                <option value="Table-13(পেনশন বিমা)" />
+                <option value="Table-15(শিক্ষা বিমা)" />
+                <option value="Table-60(মেয়াদি পেনশন বিমা)" />
+                <option value="Table-12(পেনশন বিমা-পুরাতন)" />
+                <option value="Table-63(মাসিক বিমা)" />
               </datalist>
             </div>
 
             {/* 7. Term (Optional) */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                মেয়াদ (Term - বছর)
+                মেয়াদ (বছর)
               </label>
               <input
                 type="text"
@@ -537,6 +539,7 @@ export default function AgentDashboard({ user }) {
                 <option value="half_yearly">ষাণ্মাসিক (Half Yearly)</option>
                 <option value="monthly">মাসিক (Monthly)</option>
                 <option value="single">এককালীন (Single)</option>
+                <option value="quarterly">ত্রৈমাসিক (Quarterly)</option>
               </select>
             </div>
           </div>

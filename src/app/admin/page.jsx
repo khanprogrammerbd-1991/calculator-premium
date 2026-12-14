@@ -36,6 +36,9 @@ async function AdminContent() {
       plan: u.plan || "pro",
       planExpiresAt: u.planExpiresAt || "",
       expired: u.role !== "admin" && isPlanExpired(u.planExpiresAt),
+      paymentAmount: Number(u.paymentAmount || 0),
+      paymentMedia: u.paymentMedia || "",
+      paymentUpdatedAt: u.paymentUpdatedAt || "",
       createdAt: u.createdAt ? new Date(u.createdAt).toISOString() : null,
     };
   });
@@ -48,17 +51,17 @@ export default function AdminPage() {
     <div className="max-w-6xl mx-auto px-4 py-6 sm:py-8 space-y-6">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold text-[#1a365d]">
-          অ্যাডমিন ড্যাশবোর্ড (Admin Dashboard)
+          Admin Dashboard
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          সদস্যদের একাউন্ট অনুমোদন, প্ল্যান (Pro / Premium) এবং মেয়াদ পরিচালনা করুন।
+          Manage member accounts, plans, expiry dates, and subscription payments
         </p>
       </div>
 
       <Suspense
         fallback={
           <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-            ব্যবহারকারীর তালিকা লোড হচ্ছে...
+            Loading admin dashboard...
           </div>
         }
       >

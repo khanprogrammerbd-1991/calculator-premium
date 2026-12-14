@@ -2,6 +2,28 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+const PAYMENT_MEDIA_OPTIONS = [
+  "bKash",
+  "Nagad",
+  "Rocket",
+  "Upay",
+  "Bank",
+  "Cash",
+];
+
+const EMPTY_NEW_USER = {
+  name: "",
+  email: "",
+  password: "",
+  mobile: "",
+  designation: "",
+  plan: "pro",
+  planExpiresAt: "",
+  paymentAmount: "",
+  paymentMedia: "",
+  approved: true,
+};
+
 function toLocalDateTimeInput(isoString) {
   if (!isoString) return "";
   const d = new Date(isoString);
@@ -20,6 +42,15 @@ export default function AdminUserTable({ initialUsers = null }) {
   const [tab, setTab] = useState("all"); // "all" | "pending" | "active" | "expired"
   const [feedback, setFeedback] = useState({ type: "", text: "" });
 
+  // Manual Add User state
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [newUser, setNewUser] = useState(EMPTY_NEW_USER);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+
+  // Per-row payment drafts { [uid]: { amount: string, media: string } }
+  const [paymentDrafts, setPaymentDrafts] = useState({});
+
   const reloadUsers = useCallback(async () => {
     setLoading(true);
     try {
@@ -30,20 +61,20 @@ export default function AdminUserTable({ initialUsers = null }) {
       } else {
         setFeedback({
           type: "error",
-          text: data.error || "ব্যবহারকারীর তালিকা লোড করা যায়নি।",
+          text: data.error || "Unable to reload users.",
         });
       }
     } catch {
       setFeedback({
         type: "error",
-        text: "সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।",
+        text: "Server connection error while reloading users.",
       });
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Fetch on mount only when initialUsers is not provided (no synchronous setState)
+  // Fetch on mount only when initialUsers is not provided
   useEffect(() => {
     if (Array.isArray(initialUsers)) return;
 
@@ -58,7 +89,7 @@ export default function AdminUserTable({ initialUsers = null }) {
         } else {
           setFeedback({
             type: "error",
-            text: data.error || "ব্যবহারকারীর তালিকা লোড করা যায়নি।",
+            text: data.error || "Unable to reload users.",
           });
         }
       })
@@ -66,7 +97,7 @@ export default function AdminUserTable({ initialUsers = null }) {
         if (!isMounted) return;
         setFeedback({
           type: "error",
-          text: "সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।",
+          text: "Server connection error while reloading users.",
         });
       })
       .finally(() => {
@@ -87,13 +118,37 @@ export default function AdminUserTable({ initialUsers = null }) {
     return () => clearTimeout(timer);
   }, [feedback]);
 
+  function getPaymentDraft(u) {
+    const uid = u._id || u.id;
+    if (paymentDrafts[uid]) return paymentDrafts[uid];
+    return {
+      amount: u.paymentAmount ? String(u.paymentAmount) : "",
+      media: u.paymentMedia || "",
+    };
+  }
+
+  function updatePaymentDraft(uid, currentUser, patch) {
+    setPaymentDrafts((prev) => {
+      const base = prev[uid] || {
+        amount: currentUser.paymentAmount
+          ? String(currentUser.paymentAmount)
+          : "",
+        media: currentUser.paymentMedia || "",
+      };
+      return {
+        ...prev,
+        [uid]: { ...base, ...patch },
+      };
+    });
+  }
+
   async function updateUser(
     userId,
     payload,
-    successText = "আপডেট সম্পন্ন হয়েছে।"
+    successText = "Update completed successfully."
   ) {
     if (!userId) {
-      setFeedback({ type: "error", text: "User ID পাওয়া যায়নি।" });
+      setFeedback({ type: "error", text: "User ID not found." });
       return;
     }
 
@@ -111,20 +166,70 @@ export default function AdminUserTable({ initialUsers = null }) {
       if (!res.ok) {
         setFeedback({
           type: "error",
-          text: data.error || "আপডেট করা সম্ভব হয়নি।",
+          text: data.error || "Unable to update user.",
         });
         return;
       }
 
+      setPaymentDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[userId];
+        return copy;
+      });
       setFeedback({ type: "success", text: successText });
       await reloadUsers();
     } catch {
       setFeedback({
         type: "error",
-        text: "সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।",
+        text: "Server connection error while updating user.",
       });
     } finally {
       setBusyId("");
+    }
+  }
+
+  async function handleCreateUser(e) {
+    e.preventDefault();
+    setFeedback({ type: "", text: "" });
+    setCreatingUser(true);
+
+    try {
+      const payload = {
+        ...newUser,
+        planExpiresAt: newUser.planExpiresAt
+          ? new Date(newUser.planExpiresAt).toISOString()
+          : "",
+      };
+
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "Unable to create user.",
+        });
+        return;
+      }
+
+      setNewUser(EMPTY_NEW_USER);
+      setShowAddUser(false);
+      setFeedback({
+        type: "success",
+        text: `${payload.name} added successfully.`,
+      });
+      await reloadUsers();
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Server connection error while creating user.",
+      });
+    } finally {
+      setCreatingUser(false);
     }
   }
 
@@ -172,8 +277,8 @@ export default function AdminUserTable({ initialUsers = null }) {
 
   return (
     <div className="space-y-4">
-      {/* Filter & Search Bar */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* Filter, Search & Manual Add User Toolbar */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
@@ -182,7 +287,7 @@ export default function AdminUserTable({ initialUsers = null }) {
               tab === "all" ? "btn-primary" : "btn-outline"
             }`}
           >
-            সকল ({counts.total})
+            All ({counts.total})
           </button>
           <button
             type="button"
@@ -191,7 +296,7 @@ export default function AdminUserTable({ initialUsers = null }) {
               tab === "pending" ? "btn-warning" : "btn-outline"
             }`}
           >
-            অপেক্ষমাণ ({counts.pending})
+            Pending ({counts.pending})
           </button>
           <button
             type="button"
@@ -200,7 +305,7 @@ export default function AdminUserTable({ initialUsers = null }) {
               tab === "active" ? "btn-success text-white" : "btn-outline"
             }`}
           >
-            সক্রিয় ({counts.active})
+            Active ({counts.active})
           </button>
           <button
             type="button"
@@ -209,17 +314,26 @@ export default function AdminUserTable({ initialUsers = null }) {
               tab === "expired" ? "btn-error text-white" : "btn-outline"
             }`}
           >
-            মেয়াদোত্তীর্ণ ({counts.expired})
+            Expired ({counts.expired})
           </button>
         </div>
 
-        <input
-          type="search"
-          placeholder="নাম, ইমেইল বা মোবাইল দিয়ে খুঁজুন..."
-          className="input input-bordered input-sm w-full md:max-w-xs"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            placeholder="Name, Email or Mobile Number"
+            className="input input-bordered input-sm w-full sm:w-64"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <button
+            type="button"
+            onClick={() => setShowAddUser((prev) => !prev)}
+            className="btn btn-primary btn-sm"
+          >
+            {showAddUser ? "Close Form" : "+ Add User Manually"}
+          </button>
+        </div>
       </div>
 
       {/* Auto-Dismissing Feedback Alert */}
@@ -243,26 +357,271 @@ export default function AdminUserTable({ initialUsers = null }) {
         </div>
       )}
 
+      {/* Manual Add User Form */}
+      {showAddUser && (
+        <form
+          onSubmit={handleCreateUser}
+          className="bg-white rounded-xl shadow-md border border-slate-200 p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-[#1a365d]">
+                Add New User Manually
+              </h2>
+              <p className="text-xs text-slate-500">
+                Create an account directly with plan, expiry, and payment details.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddUser(false)}
+              className="btn btn-ghost btn-xs"
+            >
+              ✕ Close
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Full Name <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Md. Karim"
+                className="input input-bordered input-sm w-full"
+                value={newUser.name}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, name: e.target.value })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Email <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="email"
+                required
+                placeholder="agent@gmail.com"
+                className="input input-bordered input-sm w-full"
+                value={newUser.email}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, email: e.target.value })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Password (min 8 chars) <span className="text-red-600">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  type={showNewPassword ? "text" : "password"}
+                  required
+                  minLength={8}
+                  placeholder="••••••••"
+                  className="input input-bordered input-sm w-full pr-12"
+                  value={newUser.password}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, password: e.target.value })
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((p) => !p)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  {showNewPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Mobile Number <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="tel"
+                required
+                placeholder="017XXXXXXXX"
+                className="input input-bordered input-sm w-full"
+                value={newUser.mobile}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, mobile: e.target.value })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Designation (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Development Officer"
+                className="input input-bordered input-sm w-full"
+                value={newUser.designation}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, designation: e.target.value })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Plan
+              </label>
+              <select
+                className="select select-bordered select-sm w-full"
+                value={newUser.plan}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, plan: e.target.value })
+                }
+              >
+                <option value="pro">Pro (Max 30)</option>
+                <option value="premium">Premium (Unlimited)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Payment Amount (BDT)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="e.g. 500"
+                className="input input-bordered input-sm w-full"
+                value={newUser.paymentAmount}
+                onChange={(e) =>
+                  setNewUser({
+                    ...newUser,
+                    paymentAmount: e.target.value.replace(/[^\d]/g, ""),
+                  })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Payment Media
+              </label>
+              <select
+                className="select select-bordered select-sm w-full"
+                value={newUser.paymentMedia}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, paymentMedia: e.target.value })
+                }
+              >
+                <option value="">Select Media</option>
+                {PAYMENT_MEDIA_OPTIONS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Expiry Date &amp; Time (Optional)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="datetime-local"
+                  className="input input-bordered input-sm"
+                  value={newUser.planExpiresAt}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, planExpiresAt: e.target.value })
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNewUser({
+                      ...newUser,
+                      planExpiresAt: toLocalDateTimeInput(
+                        new Date(
+                          Date.now() + 30 * 24 * 60 * 60 * 1000
+                        ).toISOString()
+                      ),
+                    })
+                  }
+                  className="btn btn-xs btn-outline"
+                >
+                  +30d
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNewUser({
+                      ...newUser,
+                      planExpiresAt: toLocalDateTimeInput(
+                        new Date(
+                          Date.now() + 365 * 24 * 60 * 60 * 1000
+                        ).toISOString()
+                      ),
+                    })
+                  }
+                  className="btn btn-xs btn-outline"
+                >
+                  +1yr
+                </button>
+              </div>
+            </div>
+
+            <div className="sm:col-span-2 flex items-end justify-between gap-3">
+              <label className="label cursor-pointer gap-2 justify-start">
+                <input
+                  type="checkbox"
+                  className="checkbox checkbox-primary checkbox-sm"
+                  checked={newUser.approved}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, approved: e.target.checked })
+                  }
+                />
+                <span className="text-xs font-semibold text-slate-700">
+                  Approve immediately
+                </span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={creatingUser}
+                className="btn btn-primary btn-sm"
+              >
+                {creatingUser ? "Creating..." : "Create User"}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
       {/* Users Table */}
       <div className="bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            ব্যবহারকারীর তালিকা লোড হচ্ছে...
+            Loading users...
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            কোনো ব্যবহারকারী পাওয়া যায়নি।
+            No users found.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="table table-zebra w-full text-xs sm:text-sm">
               <thead className="bg-[#1a365d] text-white">
                 <tr>
-                  <th>ব্যবহারকারী ও যোগাযোগ</th>
-                  <th>স্ট্যাটাস</th>
-                  <th>প্ল্যান (Pro / Premium)</th>
-                  <th>মেয়াদ শেষের সময় (Expiry)</th>
-                  <th className="text-right">অ্যাডমিন অ্যাকশন</th>
+                  <th>User &amp; Contact</th>
+                  <th>Status</th>
+                  <th>Plan (Pro / Premium)</th>
+                  <th>Payment (Amount &amp; Media)</th>
+                  <th>Expiry Date</th>
+                  <th className="text-right">Admin Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -270,6 +629,7 @@ export default function AdminUserTable({ initialUsers = null }) {
                   const uid = u._id || u.id;
                   const isAdmin = u.role === "admin";
                   const isBusy = busyId === uid;
+                  const draft = getPaymentDraft(u);
 
                   return (
                     <tr key={uid}>
@@ -323,13 +683,83 @@ export default function AdminUserTable({ initialUsers = null }) {
                               updateUser(
                                 uid,
                                 { plan: e.target.value },
-                                `${u.name}-এর প্ল্যান ${e.target.value.toUpperCase()} করা হয়েছে।`
+                                `${u.name}-Updated plan to ${e.target.value.toUpperCase()}.`
                               )
                             }
                           >
                             <option value="pro">Pro (Max 30)</option>
                             <option value="premium">Premium (Unlimited)</option>
                           </select>
+                        )}
+                      </td>
+
+                      {/* Manual Payment Input (Amount & Media) */}
+                      <td>
+                        {isAdmin ? (
+                          <span className="text-xs text-slate-400">—</span>
+                        ) : (
+                          <div className="space-y-1.5 min-w-41.25">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                disabled={isBusy}
+                                placeholder="Amount (৳)"
+                                className="input input-bordered input-xs w-24"
+                                value={draft.amount}
+                                onChange={(e) =>
+                                  updatePaymentDraft(uid, u, {
+                                    amount: e.target.value.replace(/[^\d]/g, ""),
+                                  })
+                                }
+                              />
+                              <select
+                                disabled={isBusy}
+                                className="select select-bordered select-xs"
+                                value={draft.media}
+                                onChange={(e) =>
+                                  updatePaymentDraft(uid, u, {
+                                    media: e.target.value,
+                                  })
+                                }
+                              >
+                                <option value="">Media</option>
+                                {PAYMENT_MEDIA_OPTIONS.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] text-slate-500">
+                                {u.paymentAmount || u.paymentMedia
+                                  ? `Saved: ৳${u.paymentAmount || 0}${
+                                      u.paymentMedia ? ` (${u.paymentMedia})` : ""
+                                    }`
+                                  : "No payment recorded"}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  updateUser(
+                                    uid,
+                                    {
+                                      paymentAmount: draft.amount,
+                                      paymentMedia: draft.media,
+                                    },
+                                    `${u.name}-Payment updated (৳${
+                                      draft.amount || 0
+                                    }${draft.media ? ` via ${draft.media}` : ""}).`
+                                  )
+                                }
+                                className="btn btn-xs btn-outline"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </td>
 
@@ -351,7 +781,9 @@ export default function AdminUserTable({ initialUsers = null }) {
                                       ? new Date(e.target.value).toISOString()
                                       : "",
                                   },
-                                  `${u.name}-এর মেয়াদ আপডেট হয়েছে।`
+                                  `${u.name}-Updated plan expiry date to ${
+                                    e.target.value || "Never"
+                                  }.`
                                 )
                               }
                             />
@@ -364,11 +796,13 @@ export default function AdminUserTable({ initialUsers = null }) {
                                     uid,
                                     {
                                       approved: true,
+                                      paymentAmount: draft.amount,
+                                      paymentMedia: draft.media,
                                       planExpiresAt: new Date(
                                         Date.now() + 30 * 24 * 60 * 60 * 1000
                                       ).toISOString(),
                                     },
-                                    `${u.name}-কে ৩০ দিনের জন্য সক্রিয় করা হয়েছে।`
+                                    `${u.name}-Activated for 30 days.`
                                   )
                                 }
                                 className="btn btn-xs btn-outline"
@@ -383,11 +817,13 @@ export default function AdminUserTable({ initialUsers = null }) {
                                     uid,
                                     {
                                       approved: true,
+                                      paymentAmount: draft.amount,
+                                      paymentMedia: draft.media,
                                       planExpiresAt: new Date(
                                         Date.now() + 365 * 24 * 60 * 60 * 1000
                                       ).toISOString(),
                                     },
-                                    `${u.name}-কে ১ বছরের জন্য সক্রিয় করা হয়েছে।`
+                                    `${u.name}-Activated for 1 year.`
                                   )
                                 }
                                 className="btn btn-xs btn-outline"
@@ -402,7 +838,7 @@ export default function AdminUserTable({ initialUsers = null }) {
                                     updateUser(
                                       uid,
                                       { planExpiresAt: "" },
-                                      `${u.name}-এর মেয়াদের সীমা সরানো হয়েছে।`
+                                      `${u.name}-Updated plan expiry date to Never.`
                                     )
                                   }
                                   className="btn btn-xs btn-ghost text-slate-500"
@@ -425,8 +861,12 @@ export default function AdminUserTable({ initialUsers = null }) {
                                 onClick={() =>
                                   updateUser(
                                     uid,
-                                    { approved: true },
-                                    `${u.name}-কে অনুমোদন দেওয়া হয়েছে।`
+                                    {
+                                      approved: true,
+                                      paymentAmount: draft.amount,
+                                      paymentMedia: draft.media,
+                                    },
+                                    `${u.name}-Approved.`
                                   )
                                 }
                                 className="btn btn-xs btn-success text-white"
@@ -441,7 +881,7 @@ export default function AdminUserTable({ initialUsers = null }) {
                                   updateUser(
                                     uid,
                                     { approved: false },
-                                    `${u.name}-এর অ্যাক্সেস স্থগিত করা হয়েছে।`
+                                    `${u.name}-Revoke access.`
                                   )
                                 }
                                 className="btn btn-xs btn-error text-white"

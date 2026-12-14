@@ -24,7 +24,7 @@ export default function AdminLayout({ children }) {
     <Suspense
       fallback={
         <div className="max-w-5xl mx-auto px-4 py-12 text-center text-sm text-slate-500">
-          অ্যাডমিন প্যানেল লোড হচ্ছে...
+          Loading admin dashboard...
         </div>
       }
     >
