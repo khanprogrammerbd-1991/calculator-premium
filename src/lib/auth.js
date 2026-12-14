@@ -4,6 +4,14 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { ObjectId } from "mongodb";
 import { db } from "@/lib/db";
 
+const resolvedBaseURL =
+  process.env.BETTER_AUTH_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : "http://localhost:3000");
+
 export function isPlanExpired(planExpiresAt) {
   if (!planExpiresAt) return false;
   const expiry = new Date(planExpiresAt);
@@ -24,14 +32,14 @@ export function resolveUserTier(user) {
 export const auth = betterAuth({
   database: mongodbAdapter(db),
   secret: process.env.BETTER_AUTH_SECRET,
-  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  baseURL: resolvedBaseURL,
   onAPIError: {
     errorURL: "/login",
   },
   trustedOrigins: [
     "http://localhost:3000",
     "https://premium-calculator-orpin.vercel.app",
-    ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
+    ...(resolvedBaseURL ? [resolvedBaseURL] : []),
   ],
   rateLimit: {
     enabled: true,

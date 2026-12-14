@@ -6,7 +6,13 @@ import { auth, resolveUserTier } from "@/lib/auth";
 import AgentDashboard from "@/components/AgentDashboard";
 
 async function DashboardContent() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  let session = null;
+  try {
+    session = await auth.api.getSession({ headers: await headers() });
+  } catch (err) {
+    console.error("Dashboard getSession failed:", err);
+  }
+
   const tier = resolveUserTier(session?.user);
 
   if (tier === "guest") {
@@ -45,7 +51,7 @@ async function DashboardContent() {
         designation: session.user.designation || "",
         mobile: session.user.mobile || "",
         role: session.user.role || "member",
-        plan: tier, // "pro" | "premium"
+        plan: tier,
         planExpiresAt: session.user.planExpiresAt || "",
       }}
     />
