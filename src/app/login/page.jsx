@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "@/lib/auth-client";
+import SubscriptionPlans from "@/components/SubscriptionPlans";
 
 function mapAuthError(rawMessage) {
   const msg = String(rawMessage || "").trim();
@@ -30,6 +31,7 @@ function mapAuthError(rawMessage) {
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const urlReason = searchParams.get("reason");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -95,11 +97,17 @@ function LoginFormContent() {
 
   const isSubscriptionExpired =
     errorMsg.includes("SUBSCRIPTION_EXPIRED") ||
-    errorMsg.includes("সাবস্ক্রিপশন");
+    errorMsg.includes("সাবস্ক্রিপশন") ||
+    urlReason === "expired";
+
+  const showSubscriptionPlans =
+    Boolean(errorMsg) ||
+    urlReason === "unauthorized" ||
+    urlReason === "expired";
 
   return (
-    <div className="min-h-[calc(100vh-120px)] flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md bg-white rounded-xl shadow-md border border-slate-200 p-6 sm:p-8 space-y-5">
+    <div className="max-w-4xl mx-auto px-4 py-8 sm:py-10 space-y-8">
+      <div className="w-full max-w-md mx-auto bg-white rounded-xl shadow-md border border-slate-200 p-6 sm:p-8 space-y-5">
         <div className="text-center space-y-1">
           <h1 className="text-2xl font-bold text-[#1a365d]">
             লগইন করুন (Sign In)
@@ -131,7 +139,7 @@ function LoginFormContent() {
         <form onSubmit={handleEmailLogin} className="space-y-4">
           <div>
             <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
-              ইমেইল (Email)
+              Email
             </label>
             <input
               type="email"
@@ -146,7 +154,7 @@ function LoginFormContent() {
 
           <div>
             <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
-              পাসওয়ার্ড (Password)
+              Password
             </label>
             <div className="relative">
               <input
@@ -208,7 +216,7 @@ function LoginFormContent() {
           </button>
 
           <p className="text-[11px] text-center text-slate-500">
-            * শুধুমাত্র পূর্বে নিবন্ধিত ও অনুমোদিত ইমেইল দিয়ে Google লগইন করা
+            - শুধুমাত্র পূর্বে নিবন্ধিত ও অনুমোদিত ইমেইল দিয়ে Google লগইন করা
             যাবে।
           </p>
         </div>
@@ -223,6 +231,15 @@ function LoginFormContent() {
           </Link>
         </p>
       </div>
+
+      {/* Show Pro & Premium Subscription Plans on unauthorized / pending / expired login attempt */}
+      {showSubscriptionPlans && (
+        <SubscriptionPlans
+          reason={isSubscriptionExpired ? "expired" : "unauthorized"}
+          showLoginButton={false}
+          showRegisterButton={true}
+        />
+      )}
     </div>
   );
 }

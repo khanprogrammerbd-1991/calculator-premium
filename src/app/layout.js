@@ -23,13 +23,29 @@ export const metadata = {
     "জীবন বীমা কর্পোরেশনের (Jiban Bima Corporation) অফিসিয়াল রেট চার্ট অনুযায়ী প্রিমিয়াম, বোনাস ও মেয়াদপূর্তি সুবিধা হিসাব করুন।",
 };
 
+const themeInitScript = `
+(function() {
+  try {
+    var saved = localStorage.getItem('jbc_theme');
+    var theme = (saved === 'dark' || saved === 'light')
+      ? saved
+      : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+  } catch (e) {}
+})();
+`;
+
 export default function RootLayout({ children }) {
   return (
     <html
       lang="bn"
+      suppressHydrationWarning
       className={`${jakarta.variable} ${hindSiliguri.variable}`}
     >
-      <body className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans antialiased">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans antialiased transition-colors duration-200">
         {/* Sticky Top Navbar across all pages */}
         <div className="sticky top-0 z-50 shadow-md no-print">
           <Navbar />

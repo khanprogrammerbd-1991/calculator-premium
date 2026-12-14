@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "@/lib/auth-client";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -133,6 +134,8 @@ export default function Navbar() {
               </Link>
             </>
           )}
+
+          <ThemeToggle />
         </nav>
       </div>
     </header>

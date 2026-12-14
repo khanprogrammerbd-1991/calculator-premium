@@ -1,5 +1,8 @@
 @import "tailwindcss";
-@plugin "daisyui";
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+}
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --font-sans: var(--font-jakarta), var(--font-hind-siliguri), system-ui, sans-serif;
@@ -9,9 +12,93 @@ body {
   font-family: var(--font-jakarta), var(--font-hind-siliguri), system-ui, sans-serif;
 }
 
+/* Dark Mode Surface & Text Overrides (keeps #printable-quotation white) */
+[data-theme="dark"] body,
+[data-theme="dark"] .bg-slate-50:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .bg-slate-100:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .bg-gray-50:not(#printable-quotation):not(#printable-quotation *) {
+  background-color: #0b1120 !important;
+}
+
+[data-theme="dark"] .bg-white:not(#printable-quotation):not(#printable-quotation *) {
+  background-color: #1e293b !important;
+}
+
+[data-theme="dark"] .bg-slate-50\/70:not(#printable-quotation):not(#printable-quotation *) {
+  background-color: #0f172a !important;
+}
+
+[data-theme="dark"] .border-slate-200:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .border-slate-300:not(#printable-quotation):not(#printable-quotation *) {
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .text-slate-900:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .text-slate-800:not(#printable-quotation):not(#printable-quotation *) {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .text-slate-700:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .text-gray-700:not(#printable-quotation):not(#printable-quotation *) {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .text-slate-600:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .text-slate-500:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .text-gray-500:not(#printable-quotation):not(#printable-quotation *) {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .text-\[\#1a365d\]:not(#printable-quotation):not(#printable-quotation *) {
+  color: #7dd3fc !important;
+}
+
+[data-theme="dark"] .input,
+[data-theme="dark"] .select,
+[data-theme="dark"] .textarea {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: #475569 !important;
+}
+
+[data-theme="dark"] .bg-amber-50:not(#printable-quotation):not(#printable-quotation *) {
+  background-color: rgba(120, 53, 15, 0.32) !important;
+  border-color: #92400e !important;
+}
+
+[data-theme="dark"] .text-amber-900:not(#printable-quotation):not(#printable-quotation *) {
+  color: #fde68a !important;
+}
+
+[data-theme="dark"] .bg-red-50:not(#printable-quotation):not(#printable-quotation *) {
+  background-color: rgba(127, 29, 29, 0.35) !important;
+  border-color: #991b1b !important;
+}
+
+[data-theme="dark"] .text-red-700:not(#printable-quotation):not(#printable-quotation *) {
+  color: #fca5a5 !important;
+}
+
+[data-theme="dark"] .bg-emerald-50:not(#printable-quotation):not(#printable-quotation *) {
+  background-color: rgba(6, 78, 59, 0.35) !important;
+  border-color: #065f46 !important;
+}
+
+[data-theme="dark"] .text-emerald-900:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .text-emerald-800:not(#printable-quotation):not(#printable-quotation *),
+[data-theme="dark"] .text-emerald-700:not(#printable-quotation):not(#printable-quotation *) {
+  color: #6ee7b7 !important;
+}
+
+[data-theme="dark"] .bg-\[\#f0f9ff\]\/60:not(#printable-quotation):not(#printable-quotation *) {
+  background-color: rgba(12, 74, 110, 0.28) !important;
+}
+
 @media print {
   html,
-  body {
+  body,
+  html[data-theme="dark"],
+  html[data-theme="dark"] body {
     background: #ffffff !important;
     color: #0f172a !important;
     margin: 0 !important;

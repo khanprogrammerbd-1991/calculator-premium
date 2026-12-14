@@ -4,10 +4,12 @@ import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
+import SubscriptionPlans from "@/components/SubscriptionPlans";
 
 function RegisterForm() {
   const searchParams = useSearchParams();
   const isGuestLimitRedirect = searchParams.get("reason") === "guest_limit";
+  const selectedPlan = searchParams.get("plan"); // "pro" | "premium" | null
 
   const [name, setName] = useState("");
   const [designation, setDesignation] = useState("");
@@ -23,7 +25,7 @@ function RegisterForm() {
     e.preventDefault();
     setError("");
 
-    const cleanName = name.trim();
+    const cleanName = name.trim().slice(0, 80);
     const cleanDesignation = designation.trim().slice(0, 80);
     const cleanMobile = mobile.replace(/[\s-]+/g, "").trim();
     const cleanEmail = email.trim().toLowerCase();
@@ -76,23 +78,29 @@ function RegisterForm() {
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 py-10">
-      <div className="bg-white rounded-xl shadow-lg border border-slate-200 p-6 sm:p-8 space-y-5">
+    <div className="max-w-4xl mx-auto px-4 py-8 sm:py-10 space-y-8">
+      {/* Show Pro & Premium Subscription Plans when redirected from Guest Limit */}
+      {isGuestLimitRedirect && !success && (
+        <SubscriptionPlans
+          reason="guest_limit"
+          showLoginButton={true}
+          showRegisterButton={false}
+        />
+      )}
+
+      <div className="max-w-md mx-auto bg-white rounded-xl shadow-lg border border-slate-200 p-6 sm:p-8 space-y-5">
         <div className="text-center space-y-1">
           <h1 className="text-2xl font-bold text-[#1a365d]">
             নতুন একাউন্ট তৈরি করুন (Sign Up)
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            প্রয়োজনীয় তথ্য দিয়ে রেজিস্ট্রেশন করুন
+            {selectedPlan === "premium"
+              ? "Premium প্ল্যান (Unlimited) নিতে নিচের তথ্য পূরণ করুন"
+              : selectedPlan === "pro"
+              ? "Pro প্ল্যান (Max 30) নিতে নিচের তথ্য পূরণ করুন"
+              : "প্রয়োজনীয় তথ্য দিয়ে রেজিস্ট্রেশন করুন"}
           </p>
         </div>
-
-        {isGuestLimitRedirect && !success && (
-          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg p-3 text-xs sm:text-sm">
-            গেস্ট হিসেবে আপনার  ২ টি ফ্রি হিসাব শেষ হয়েছে। আনলিমিটেড হিসাব করতে
-            নিচের ফর্মটি পূরণ করে রেজিস্টার করুন।
-          </div>
-        )}
 
         {error && (
           <div className="bg-red-50 border border-red-300 text-red-700 rounded-lg p-3 text-sm">
@@ -107,7 +115,7 @@ function RegisterForm() {
             </p>
             <p>
               আপনার একাউন্টটি বর্তমানে অ্যাডমিন অনুমোদনের অপেক্ষায় আছে। অ্যাডমিন
-              অনুমোদন দেওয়ার পর আপনি ইমেইল/পাসওয়ার্ড অথবা একই Gmail দিয়ে লগইন
+              অনুমোদন দেওয়ার পর আপনি ইমেইল/পাসওয়ার্ড অথবা একই Gmail দিয়ে লগইন
               করতে পারবেন।
             </p>
             <Link href="/login" className="btn btn-primary btn-sm w-full">
@@ -153,7 +161,6 @@ function RegisterForm() {
                 value={designation}
                 onChange={(e) => setDesignation(e.target.value)}
               />
-             
             </div>
 
             <div>
@@ -161,8 +168,7 @@ function RegisterForm() {
                 htmlFor="mobile"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                Mobile Number{" "}
-                <span className="text-red-500">*</span>
+                Mobile Number <span className="text-red-500">*</span>
               </label>
               <input
                 id="mobile"
